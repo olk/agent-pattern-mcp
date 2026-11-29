@@ -207,8 +207,8 @@ run pulls the GPU sidecar layers (~15 GB on disk); the TEI embedder needs
 MCP server **up to ~40 s** after that. `docker compose ps` shows all three
 services `Up` / `healthy`.
 
-> **Reproducibility tip:** pin versions with `TAG=1.0.4` (MCP server) and
-> `TEI_TAG=1.0.4` (sidecars — the TEI pair carries the MCP release tag). The
+> **Reproducibility tip:** pin versions with `TAG=1.2.0` (MCP server) and
+> `TEI_TAG=1.2.0` (sidecars — the TEI pair carries the MCP release tag). The
 > heredoc reads `${TAG:-latest}` and `${TEI_TAG:-latest}` so any tag on Docker
 > Hub is honored.
 
