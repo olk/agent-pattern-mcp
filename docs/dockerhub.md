@@ -42,8 +42,9 @@ This Docker image contains a complete MCP (Model Context Protocol) server that b
 This image is the **MCP server only**. The TEI embedder and TEI reranker are
 separate infrastructure (published from the
 [pattern-tei-infra project](https://github.com/olk/pattern-tei-infra)) as
-[olkowa/pattern-tei-embed](https://hub.docker.com/r/olkowa/pattern-tei-embed) and
-[olkowa/pattern-tei-rerank](https://hub.docker.com/r/olkowa/pattern-tei-rerank).
+[olkowa/pattern-tei-embed-gpu](https://hub.docker.com/r/olkowa/pattern-tei-embed-gpu) and
+[olkowa/pattern-tei-rerank-gpu](https://hub.docker.com/r/olkowa/pattern-tei-rerank-gpu)
+(CUDA, sm_61 minimum; a CPU-only `-cpu` pair is a local build from the repo).
 
 They connect via Docker DNS using the hostnames `pattern-tei-embed` and
 `pattern-tei-rerank` on a shared Docker network — those are the defaults baked
@@ -101,8 +102,8 @@ In tool-only clients the prompts are also callable as tools via FastMCP's
 
 - **Docker** 24+ with compose plugin (`docker compose version`)
 - **An LLM API key** for any LiteLLM-compatible provider (OpenAI, Anthropic, MiniMax, DeepSeek, Ollama, vLLM, OpenRouter, or any OpenAI-compatible endpoint)
-- **Disk**: ~5 GB for the three images (MCP server + embedder + reranker)
-- **CPU only** — no GPU required
+- **Disk**: ~15 GB for the three images (MCP server + GPU embedder + reranker)
+- **NVIDIA GPU** (sm_61 minimum, container toolkit with CDI) for the published `-gpu` sidecars — sm_60 and below are unsupported; GPU-less hosts build the `-cpu` pair locally (`make docker-build-tei-cpu` + `make docker-up-cpu` in the repo)
 
 ## Long-running Tools & Timeouts
 
@@ -138,8 +139,15 @@ mkdir agent-pattern-mcp && cd agent-pattern-mcp
 cat > docker-compose.yml <<'EOF'
 services:
   pattern-tei-embed:
-    image: olkowa/pattern-tei-embed:${TEI_TAG:-latest}
+    image: olkowa/pattern-tei-embed-gpu:${TEI_TAG:-latest}
     restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: cdi
+              capabilities: [gpu]
+              device_ids: [nvidia.com/gpu=all]
     environment: [HF_HUB_OFFLINE=1]
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health || exit 1"]
@@ -148,8 +156,15 @@ services:
       retries: 5
       start_period: 120s
   pattern-tei-rerank:
-    image: olkowa/pattern-tei-rerank:${TEI_TAG:-latest}
+    image: olkowa/pattern-tei-rerank-gpu:${TEI_TAG:-latest}
     restart: unless-stopped
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: cdi
+              capabilities: [gpu]
+              device_ids: [nvidia.com/gpu=all]
     environment: [HF_HUB_OFFLINE=1]
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/health || exit 1"]
@@ -187,14 +202,15 @@ docker compose ps
 ```
 
 The server starts on **streamable-http** at `http://localhost:8821/mcp`. First
-run pulls ~2.2 GB of image layers (~5 GB on disk); the TEI embedder needs
+run pulls the GPU sidecar layers (~15 GB on disk); the TEI embedder needs
 **~1–2 minutes** to become healthy (healthcheck `start_period: 120s`) and the
 MCP server **up to ~40 s** after that. `docker compose ps` shows all three
 services `Up` / `healthy`.
 
-> **Reproducibility tip:** pin versions with `TAG=1.0.3` (MCP server) and
-> `TEI_TAG=1.1.1` (sidecars). The heredoc reads `${TAG:-latest}` and
-> `${TEI_TAG:-latest}` so any tag on Docker Hub is honored.
+> **Reproducibility tip:** pin versions with `TAG=1.0.4` (MCP server) and
+> `TEI_TAG=1.0.4` (sidecars — the TEI pair carries the MCP release tag). The
+> heredoc reads `${TAG:-latest}` and `${TEI_TAG:-latest}` so any tag on Docker
+> Hub is honored.
 
 > **Standalone stack:** this compose starts its own TEI sidecars. If you already
 > run the shared `pattern-tei-infra` stack, drop the two sidecar services and
@@ -254,9 +270,9 @@ your setup differs:
 | `RERANKER_BASE_URL` | `http://pattern-tei-rerank:8080` | TEI reranker URL |
 | `RERANKER_TIMEOUT` | `30` | Reranker request timeout (seconds) |
 
-The embedder (`olkowa/pattern-tei-embed`) carries
-`Qwen3-Embedding-0.6B` (ONNX fp32) and the reranker
-(`olkowa/pattern-tei-rerank`) carries `gte-reranker-modernbert-base` — both
+The embedder (`olkowa/pattern-tei-embed-gpu`) carries
+`Qwen3-Embedding-0.6B` (safetensors, candle backend) and the reranker
+(`olkowa/pattern-tei-rerank-gpu`) carries `gte-reranker-modernbert-base` — both
 baked into their images, fully offline (`HF_HUB_OFFLINE=1`, no downloads, no
 API keys at runtime).
 
@@ -394,6 +410,6 @@ chmod 600 .env
 
 - **GitHub** (source, docs, issue tracker): [olk/agent-pattern-mcp](https://github.com/olk/agent-pattern-mcp)
 - **GHCR mirror**: [ghcr.io/olk/agent-pattern-mcp](https://github.com/olk/agent-pattern-mcp/pkgs/container/agent-pattern-mcp)
-- **TEI infrastructure** (embedder + reranker): [olk/pattern-tei-infra](https://github.com/olk/pattern-tei-infra) · [olkowa/pattern-tei-embed](https://hub.docker.com/r/olkowa/pattern-tei-embed) · [olkowa/pattern-tei-rerank](https://hub.docker.com/r/olkowa/pattern-tei-rerank)
+- **TEI infrastructure** (embedder + reranker): [olk/pattern-tei-infra](https://github.com/olk/pattern-tei-infra) · [olkowa/pattern-tei-embed-gpu](https://hub.docker.com/r/olkowa/pattern-tei-embed-gpu) · [olkowa/pattern-tei-rerank-gpu](https://hub.docker.com/r/olkowa/pattern-tei-rerank-gpu)
 - **Sister project** (architecture design rather than agent design): [olk/architecture-pattern-mcp](https://github.com/olk/architecture-pattern-mcp)
 - **License**: [MIT](https://github.com/olk/agent-pattern-mcp/blob/main/LICENSE)

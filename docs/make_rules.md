@@ -216,20 +216,35 @@ polling, the production-safe pattern for long requests.
 
 ## Docker (`##@ Docker`)
 
-Images: the MCP server (`agent-pattern-mcp`) plus the TEI sidecars
-(`pattern-tei-embed`, `pattern-tei-rerank`). Version tag is derived from
+Images: the MCP server (`agent-pattern-mcp`) plus the TEI sidecars — the CUDA
+`-gpu` pair (`agent-pattern-tei-embed-gpu`, `agent-pattern-tei-rerank-gpu`,
+sm_61 minimum) and the local-only `-cpu` pair
+(`agent-pattern-tei-embed-cpu`, `agent-pattern-tei-rerank-cpu`). The lane is
+part of the image NAME, never the tag. Version tag is derived from
 `pyproject.toml`. Registries: Docker Hub (`olkowa/*`) and GHCR
-(`ghcr.io/olk/*`).
+(`ghcr.io/olk/*`); the TEI pair publishes under the shared
+`olkowa/pattern-tei-*-gpu` names used by every pattern server.
 
 ### `docker-build`
 Builds the MCP server image (production target), tagged with the project
 version and `latest`.
 
-### `docker-build-tei`
-Builds both TEI images (embedder + reranker) from their Dockerfiles.
+### `docker-build-tei-embed-gpu` / `docker-build-tei-embed-cpu`
+Build the GPU / CPU embed sidecar from `docker/Dockerfile.tei-embed-gpu` /
+`-cpu` (same safetensors repo, shared embedding-index snapshot). The GPU
+build cross-compiles the TEI router for `CUDA_COMPUTE_CAP` (default 61);
+`HF_TOKEN_FILE` (`~/.cache/hf_token`) is forwarded as a BuildKit secret for
+authenticated Hub downloads.
+
+### `docker-build-tei-rerank-gpu` / `docker-build-tei-rerank-cpu`
+Build the GPU / CPU rerank sidecar from `docker/Dockerfile.tei-rerank-gpu` /
+`-cpu`.
+
+### `docker-build-tei` / `docker-build-tei-cpu`
+Build the CUDA pair (the default) / the CPU pair.
 
 ### `docker-build-all`
-Aggregator: `docker-build` + `docker-build-tei`.
+Aggregator: `docker-build` + `docker-build-tei` + `docker-build-tei-cpu`.
 
 ### `docker-publish`
 `docker-build`, then refuses on a dirty git tree, pushes the server image to
@@ -237,15 +252,18 @@ Docker Hub + GHCR (version + latest tags), creates annotated git tag
 `v<version>` if absent, and pushes the tag.
 
 ### `docker-publish-tei`
-`docker-build-tei`, then pushes both TEI images to both registries.
+`docker-build-tei`, then pushes the GPU TEI pair to both registries. The
+`-cpu` pair is never published.
 
 ### `docker-publish-all`
 Aggregator: `docker-publish` + `docker-publish-tei`. Re-running after a
 failed push is safe — already-uploaded layers are cache hits.
 
-### `docker-up` / `docker-down`
-Start (`up -d --build`; the compose file has no `build:` sections, so images
-come from the repo's `docker-build*` targets and `--build` is a no-op) / stop
+### `docker-up` / `docker-up-cpu` / `docker-down`
+Start the dev stack on the GPU pair (`up -d --build`; the compose file has no
+`build:` sections, so images come from the repo's `docker-build*` targets and
+`--build` is a no-op) — needs an NVIDIA GPU (CDI reservation) — / start on
+the CPU pair (merges `docker/docker-compose.cpu.yml`, no GPU needed) / stop
 the compose stack (`docker/docker-compose.yml`); serves on :8821.
 
 ### `docker-logs` / `docker-logs-follow`
@@ -291,7 +309,7 @@ make test-oracles               # pre-push
 make test-mutations             # occasionally / before risky merges (slow)
 make verify-fizz                # after control-flow changes (needs fizz)
 make docker-build-all           # before first docker-up or after dep changes
-make docker-up                  # serve on :8821
+make docker-up                  # serve on :8821 (GPU lane; docker-up-cpu without a GPU)
 make docker-logs-follow         # tail logs
 make docker-down                # stop
 make clean                      # clear caches

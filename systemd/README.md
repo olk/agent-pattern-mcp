@@ -11,6 +11,7 @@ This directory ships **two compose files** with different purposes:
 |---|---|
 | `docker/docker-compose.yml` (repo root) | **Development**. Prebuilt local images (no `build:` sections), mounts the repo's `config/`, designed for `make docker-up` / `make docker-down`. |
 | `systemd/docker-compose.yml` (this dir) | **Production / systemd**. No `build:` (images must be pre-built), uses absolute paths, designed for `systemctl enable`. |
+| `systemd/docker-compose.cpu.yml` (this dir) | CPU lane overlay: `EMBEDDER_BATCH_SIZE=4` for the CPU TEI pair; enabled via `COMPOSE_FILE` in `.env` (see "CPU lane"). |
 
 Both describe the **MCP server** but differ in TEI handling: the systemd
 stack reaches TEI via the shared `pattern-tei-shared` external network (sidecars
@@ -37,12 +38,12 @@ The unit has `ExecStartPre` checks that fail loudly if the MCP image is missing,
 so you must either build or pull it first. TEI images are managed by the
 `pattern-tei-infra` stack — build them from either repo:
 
-**Option A — Build from source** *(requires ~10 GB disk, ~5 GB download on first run)*:
+**Option A — Build from source** *(requires ~30 GB disk, ~15 GB download on first run — the CUDA TEI pair dominates)*:
 ```bash
 # From the repo root:
 make docker-build-all
-# Produces: agent-pattern-mcp:latest, pattern-tei-embed:latest,
-#           pattern-tei-rerank:latest
+# Produces: agent-pattern-mcp:latest, agent-pattern-tei-embed-gpu:latest,
+#           agent-pattern-tei-rerank-gpu:latest (+ the -cpu pair)
 # TEI images are consumed by pattern-tei-infra, not this stack.
 ```
 **Option B — Pull published images** *(skip the local build; retag to :latest so the
@@ -50,11 +51,14 @@ make docker-build-all
 ```bash
 VERSION=$(grep -m 1 '^version' pyproject.toml | sed -E 's/.*"([^"]+)".*/\1/')
 for image in olkowa/agent-pattern-mcp \
-            olkowa/pattern-tei-embed \
-            olkowa/pattern-tei-rerank; do
+            olkowa/pattern-tei-embed-gpu \
+            olkowa/pattern-tei-rerank-gpu; do
     docker pull "${image}:${VERSION}"
     docker tag "${image}:${VERSION}" "${image##*/}:latest"
 done
+# The infra compose expects pattern-tei-embed:latest / pattern-tei-rerank:latest:
+docker tag pattern-tei-embed-gpu:latest pattern-tei-embed:latest
+docker tag pattern-tei-rerank-gpu:latest pattern-tei-rerank:latest
 ```
 
 If you re-pull the repo later, rerun the same build or pull+tag commands to refresh images.
@@ -71,7 +75,7 @@ container names (`agent-pattern-tei*`) and a different host port (8821 vs
 starting the other:
 
 ```bash
-make docker-up                          # dev on :8821
+make docker-up                          # dev on :8821 (GPU lane; docker-up-cpu without a GPU)
 sudo systemctl start agent-pattern-mcp  # prod on :8811
 ```
 
@@ -149,6 +153,28 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST "http://localhost:8811/mcp" \
   -d '{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"probe","version":"0.0.0"}},"id":1}'
 ```
 
+## CPU lane
+
+When the `pattern-tei-infra` host has no NVIDIA GPU, run the CPU TEI pair there and this overlay here. Infra side (once):
+
+```bash
+make docker-build-tei-cpu   # if the -cpu images are not local yet
+docker tag agent-pattern-tei-embed-cpu:latest pattern-tei-embed:latest
+docker tag agent-pattern-tei-rerank-cpu:latest pattern-tei-rerank:latest
+sudo systemctl restart pattern-tei-infra
+```
+
+This side:
+
+```bash
+sudo install -m 644 systemd/docker-compose.cpu.yml /etc/agent-pattern-mcp/
+# append to /etc/agent-pattern-mcp/.env (edit the line if one exists):
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml
+sudo systemctl reload agent-pattern-mcp
+```
+
+The overlay only lowers `EMBEDDER_BATCH_SIZE` to 4 (candle-on-CPU cap; the base default 8 assumes the GPU pair) — the server is CPU-only in both lanes, and the embedding-index snapshot is shared, so switching never re-embeds. An explicit `EMBED_CLIENT_BATCH_SIZE` in `.env` overrides the overlay default in both lanes. Switch back by deleting the `COMPOSE_FILE` line, retagging the `-gpu` images onto `pattern-tei-*:latest`, and reloading both units.
+
 ## Day-to-day commands
 
 ```bash
@@ -211,4 +237,5 @@ sudo rm -rf /etc/agent-pattern-mcp
 
 - `agent-pattern-mcp.service` — the systemd unit.
 - `docker-compose.yml` — production Compose (installed to `/etc/agent-pattern-mcp/`).
+- `docker-compose.cpu.yml` — CPU lane overlay (see "CPU lane").
 - `README.md` — this file.

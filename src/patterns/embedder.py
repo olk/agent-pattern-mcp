@@ -104,7 +104,12 @@ class InstructionAwareEmbedding(LiteLLMEmbedding):
 
 TEI_RERANKER_MODEL = "Alibaba-NLP/gte-reranker-modernbert-base"
 
-TEI_EMBEDDER_MODEL = "openai//data/qwen3-embedding-0.6b"
+# In-image model path served by the TEI embed sidecars (the -gpu and -cpu
+# Dockerfiles bake the safetensors weights here via CMD --model-id). The path
+# is the contract: it is sent as the LiteLLM model name and hashed into the
+# embedding-index fingerprint, so a sidecar rebuild that moves it invalidates
+# old snapshots exactly once.
+TEI_EMBEDDER_MODEL = "openai//data/embedding-model"
 
 
 def resolve_model_name(provider: str) -> str:

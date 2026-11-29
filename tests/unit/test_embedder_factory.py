@@ -25,7 +25,7 @@ Unit tests for the build_embedder factory (src/patterns/embedder.py).
 The InstructionAwareEmbedding embedding paths are covered by test_vector_retriever.py;
 this module covers the provider dispatch surface:
 - Supported providers (openai / tei / ollama / vllm / hosted_vllm), case-insensitive
-- TEI model pin (openai//data/qwen3-embedding-0.6b) vs empty model for other providers
+- TEI model pin (openai//data/embedding-model) vs empty model for other providers
 - Forwarding of base_url / api_key / instructions / batch size
 - ValueError for unsupported providers
 """
@@ -87,7 +87,7 @@ class TestTeiModelPin:
             query_instruction="",
             text_instruction="",
         )
-        assert embedder.model_name == "openai//data/qwen3-embedding-0.6b"
+        assert embedder.model_name == "openai//data/embedding-model"
 
     @pytest.mark.parametrize("provider", ["openai", "ollama", "vllm", "hosted_vllm"])
     def test_non_tei_providers_use_empty_model_name(self, provider: str) -> None:

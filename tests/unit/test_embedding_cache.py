@@ -110,7 +110,7 @@ def _manifest_for(embedder: _CountingEmbedding, domains: list[str], *, provider:
     probe = embedder.get_query_embedding(PROBE_TEXT)
     return CacheManifest(
         format_version=CACHE_FORMAT_VERSION,
-        fingerprint=compute_fingerprint(provider, BASE_URL, "openai//data/qwen3-embedding-0.6b", QUERY_INSTRUCTION, ""),
+        fingerprint=compute_fingerprint(provider, BASE_URL, TEI_EMBEDDER_MODEL, QUERY_INSTRUCTION, ""),
         corpus_sha256=corpus_fingerprint(domains),
         dim=len(probe),
         probe_vector=probe,

@@ -1,11 +1,15 @@
-# Development Compose for local use with `make docker-up`.
+# Development Compose for local use with `make docker-up` (GPU) or `make docker-up-cpu`.
 #
 # Dev variant (distinct from the systemd/production stack at
 # systemd/docker-compose.yml and /etc/agent-pattern-mcp/):
 #   - Runs prebuilt local images — there are NO `build:` sections here, so
 #     `up --build` rebuilds nothing. Build first with `make docker-build-all`
 #     (re-tags `:latest`, which is what this file references).
-#   - Uses service DNS (pattern-tei / pattern-tei-rerank) — no network_mode needed.
+#   - GPU lane by default: the TEI sidecars below are the `-gpu` pair (CUDA,
+#     sm_61 minimum) with a CDI GPU reservation. GPU-less hosts use the CPU
+#     lane instead: `make docker-up-cpu` merges docker-compose.cpu.yml (the
+#     `-cpu` pair, no reservation, client batch 4).
+#   - Uses service DNS (pattern-tei-embed / pattern-tei-rerank) — no network_mode needed.
 #   - Config is read from ../config/config.json (repo copy, mounted at /app/config).
 #   - TEI sidecars use unique container names (agent-pattern-tei*) so the dev
 #     stack can run concurrently with the systemd stack and/or the shared
@@ -16,7 +20,7 @@
 #   export MINIMAXAI_API_KEY=sk-...    # or put it in docker/.env (gitignored —
 #                                      # compose auto-loads the .env next to this
 #                                      # file; the repo-root .env is NOT read)
-#   make docker-up                     # or: docker compose -f docker/docker-compose.yml up -d
+#   make docker-up                     # GPU lane; or: make docker-up-cpu (no GPU needed)
 
 name: agent-pattern-mcp-dev
 
@@ -37,7 +41,10 @@ services:
 
       - EMBEDDER_PROVIDER=tei
       - EMBEDDER_BASE_URL=http://pattern-tei-embed:8080/v1
-      - EMBEDDER_BATCH_SIZE=8
+      # Client batch 8 == the GPU sidecar's max_batch_requests for this model.
+      # The CPU lane overlay lowers the default to 4 (candle-on-CPU cap); an
+      # explicit EMBED_CLIENT_BATCH_SIZE wins in both lanes.
+      - EMBEDDER_BATCH_SIZE=${EMBED_CLIENT_BATCH_SIZE:-8}
       - EMBEDDER_API_KEY=not-needed
 
       # Embedding-index snapshot cache: the dense retrieval leg is persisted
@@ -131,9 +138,22 @@ services:
       start_period: 40s
 
   pattern-tei-embed:
-    image: ${TEI_IMAGE:-pattern-tei-embed:latest}
+    image: ${TEI_IMAGE:-agent-pattern-tei-embed-gpu:latest}
     container_name: agent-pattern-tei-embed-dev
     restart: unless-stopped
+    # CUDA is required (the -gpu sidecars refuse to start without it). CDI form:
+    # the daemon's default runtime is runc, and CDI works under it without a
+    # runtime override. `nvidia.com/gpu=all` is a device name in
+    # /var/run/cdi/nvidia.yaml. The CPU lane overlay drops this block.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: cdi
+              capabilities: [gpu]
+              device_ids:
+                - nvidia.com/gpu=all
+    # No published ports — internal only, reached via Docker DNS.
     environment:
       - HF_HUB_OFFLINE=1
       - HUGGINGFACE_HUB_CACHE=/data
@@ -150,14 +170,28 @@ services:
       start_period: 120s
 
   pattern-tei-rerank:
-    image: ${TEI_RERANK_IMAGE:-pattern-tei-rerank:latest}
+    image: ${TEI_RERANK_IMAGE:-agent-pattern-tei-rerank-gpu:latest}
     container_name: agent-pattern-tei-rerank-dev
     restart: unless-stopped
+    # CUDA is required (see pattern-tei-embed above); dropped by the CPU overlay.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: cdi
+              capabilities: [gpu]
+              device_ids:
+                - nvidia.com/gpu=all
     environment:
       - HF_HUB_OFFLINE=1
       - HUGGINGFACE_HUB_CACHE=/data
       - MAX_CONCURRENT_REQUESTS=${TEI_RERANK_MAX_CONCURRENT_REQUESTS:-64}
-      - MAX_BATCH_TOKENS=${TEI_RERANK_MAX_BATCH_TOKENS:-16384}
+      # OOM guard: the no-flash f32 cross-encoder needs ~3.2 GB transient
+      # attention per 8k-token pair; two long pairs in one batch overflow
+      # the shared 11 GB 1080 Ti (CUDA_ERROR_OUT_OF_MEMORY, twice observed
+      # on the sibling stack → ERR_008). 8192 bounds a batch to one
+      # full-length pair worst case; scores unchanged, only more forward passes.
+      - MAX_BATCH_TOKENS=${TEI_RERANK_MAX_BATCH_TOKENS:-8192}
       - WARMUP_TOKENS=${TEI_RERANK_WARMUP_TOKENS:-0}
       - MAX_CLIENT_BATCH_SIZE=${TEI_RERANK_MAX_CLIENT_BATCH_SIZE:-48}
       - AUTO_TRUNCATE=${TEI_RERANK_AUTO_TRUNCATE:-true}

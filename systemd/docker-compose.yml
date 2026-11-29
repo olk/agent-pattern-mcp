@@ -13,6 +13,9 @@
 #     `pattern-tei-infra` stack (~/Projekte/Python/tei-infra/).  This
 #     stack joins the `pattern-tei-shared` external network to reach them by DNS.
 #     Prerequisite: `systemctl enable --now pattern-tei-infra.service`.
+#   - GPU lane by default (EMBEDDER_BATCH_SIZE=8 for the `-gpu` TEI pair in
+#     the infra stack); the CPU lane overlay (docker-compose.cpu.yml, batch 4)
+#     covers a CPU-only infra host — see systemd/README.md "CPU lane".
 #
 # Installed at: /etc/agent-pattern-mcp/docker-compose.yml
 
@@ -34,7 +37,10 @@ services:
 
       - EMBEDDER_PROVIDER=tei
       - EMBEDDER_BASE_URL=http://pattern-tei-embed:8080/v1
-      - EMBEDDER_BATCH_SIZE=8
+      # Client batch 8 assumes the GPU TEI pair in the infra stack; the CPU
+      # lane overlay lowers the default to 4. An explicit
+      # EMBED_CLIENT_BATCH_SIZE in .env wins in both lanes.
+      - EMBEDDER_BATCH_SIZE=${EMBED_CLIENT_BATCH_SIZE:-8}
       - EMBEDDER_API_KEY=not-needed
 
       # Embedding-index snapshot cache: the dense retrieval leg is persisted
