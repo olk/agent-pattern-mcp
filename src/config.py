@@ -42,7 +42,7 @@ Configuration loading from JSON file with environment variable expansion.
 import json
 import logging
 import os
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar
 
 from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
@@ -102,7 +102,6 @@ class EmbedderInnerConfig(BaseModel):
     embed_batch_size: int = 16
     query_instruction: str = ""
     text_instruction: str = ""
-    max_embedder_tokens: int = 3000
 
 
 class EmbedderConfig(BaseModel):

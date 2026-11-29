@@ -16,7 +16,7 @@ from typing import Any
 
 from tests.benchmark.harness.config import new_run_id, run_dir
 from tests.benchmark.harness.probes import StageRecorder
-from tests.benchmark.harness.scoring import ArmSummary, summarize_arm
+from tests.benchmark.harness.scoring import ArmSummary
 
 SECRETS_FLAGS: tuple[str, ...] = (
     "DEEPSEEK_API_KEY",

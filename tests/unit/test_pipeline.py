@@ -54,7 +54,7 @@ from src.schemas.agent_system import AgentSystemDesignResponse
 from src.schemas.design import AgentSystemDesign, AgentSystemOverview
 from src.schemas.enums import AgentTopology
 from src.schemas.evaluation import EvaluationSummary, MetricResult, PipelineResult
-from src.config import PipelineConfig, RetrievalConfig
+from src.config import PipelineConfig
 from src.prompts import REQUIREMENT_WEIGHTS_EXAMPLE_CONFLICT
 from src.schemas.quality import QualityMetrics
 
@@ -825,7 +825,7 @@ class TestPatternFlow:
             }
         ]
 
-        design = await pipeline.generate(
+        await pipeline.generate(
             requirements="Build distributed system",
             domain="cloud-native",
             topology="microservices",
@@ -1738,7 +1738,7 @@ class TestDesignLoopPhase:
     @pytest.mark.asyncio
     async def test_design_loop_retries_on_malformed_error(self):
         """design_loop retries when generate throws MalformedAgentSystemOverviewError."""
-        from src.errors import MalformedAgentSystemOverviewError, ERROR_INVALID_AGENT_SYSTEM
+        from src.errors import MalformedAgentSystemOverviewError
 
         pipeline = create_test_pipeline()
 
@@ -2775,7 +2775,6 @@ class TestTopologyNameSeparation:
         pattern = pipeline._selected_topology_pattern(analysis, "hierarchical")
         assert pattern is not None
         assert pattern["name"] == "supervisor-worker"
-        assert pipeline._selected_topology_score(analysis, "hierarchical") == 70.0
 
     def test_selected_topology_pattern_none_when_no_match(self):
         pipeline = create_test_pipeline()
@@ -2785,7 +2784,6 @@ class TestTopologyNameSeparation:
             ]
         )
         assert pipeline._selected_topology_pattern(analysis, "hierarchical") is None
-        assert pipeline._selected_topology_score(analysis, "hierarchical") is None
 
     def test_refinement_pattern_prefers_topology_match(self):
         pipeline = create_test_pipeline()

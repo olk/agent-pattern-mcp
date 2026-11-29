@@ -38,7 +38,6 @@ from tests.benchmark.harness.scoring import (
     ScenarioScore,
     score_failure,
     score_scenario,
-    summarize_arm,
 )
 
 

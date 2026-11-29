@@ -31,14 +31,13 @@ embedded directly in LLM system prompts.
 from pydantic import BaseModel
 
 from src.schemas import (
-    AgentSystemDesign,
     AgentSystemDesignResponse,
     AgentSystemEvaluation,
     AgentSystemOverviewWire,
     AgentTopology,
     PatternCategory,
 )
-from src.schemas.analysis import AnalysisResult
+from src.schemas.analysis import AnalysisResult, RequirementWeights
 from src.schemas.patterns import PatternQualityAttributes, ScoredPattern
 from src.schemas.quality import QualityMetrics
 
@@ -417,24 +416,6 @@ _analysis = AnalysisResult(
 
 PATTERN_ANALYSIS_EXAMPLE = _fmt("Example AnalysisResult", _analysis)
 
-
-# ──────────────────────────────────────────────────────────────────────────────
-# REQUIREMENT_WEIGHTS_EXAMPLE
-# ──────────────────────────────────────────────────────────────────────────────
-
-from src.schemas.analysis import RequirementWeights
-
-_REQUIREMENT_WEIGHTS = RequirementWeights(
-    reliability=0.8,
-    cost_efficiency=0.6,
-    latency=0.9,
-    output_quality=1.0,
-    observability=0.3,
-    safety=0.5,
-    simplicity=0.4,
-)
-
-REQUIREMENT_WEIGHTS_EXAMPLE = _fmt("Example RequirementWeights", _REQUIREMENT_WEIGHTS)
 
 # ──────────────────────────────────────────────────────────────────────────────
 # REQUIREMENT_WEIGHTS calibration examples (fe68250 lineage)

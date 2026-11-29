@@ -1196,26 +1196,28 @@
       "total": 40
     },
     "src/validation.py::validate_with_retries": {
-      "classified": 65,
-      "kill_ratio": 0.3077,
+      "classified": 59,
+      "kill_ratio": 0.339,
       "killed": 20,
       "other": 0,
-      "survived": 45,
+      "survived": 39,
       "survivor_keys": [
         "src.validation.x_validate_with_retries__mutmut_1",
+        "src.validation.x_validate_with_retries__mutmut_10",
+        "src.validation.x_validate_with_retries__mutmut_11",
         "src.validation.x_validate_with_retries__mutmut_12",
-        "src.validation.x_validate_with_retries__mutmut_13",
-        "src.validation.x_validate_with_retries__mutmut_14",
-        "src.validation.x_validate_with_retries__mutmut_15",
-        "src.validation.x_validate_with_retries__mutmut_19",
+        "src.validation.x_validate_with_retries__mutmut_16",
+        "src.validation.x_validate_with_retries__mutmut_17",
+        "src.validation.x_validate_with_retries__mutmut_18",
         "src.validation.x_validate_with_retries__mutmut_2",
-        "src.validation.x_validate_with_retries__mutmut_20",
-        "src.validation.x_validate_with_retries__mutmut_21",
-        "src.validation.x_validate_with_retries__mutmut_25",
-        "src.validation.x_validate_with_retries__mutmut_26",
-        "src.validation.x_validate_with_retries__mutmut_27",
+        "src.validation.x_validate_with_retries__mutmut_22",
+        "src.validation.x_validate_with_retries__mutmut_23",
+        "src.validation.x_validate_with_retries__mutmut_24",
+        "src.validation.x_validate_with_retries__mutmut_28",
         "src.validation.x_validate_with_retries__mutmut_3",
         "src.validation.x_validate_with_retries__mutmut_31",
+        "src.validation.x_validate_with_retries__mutmut_32",
+        "src.validation.x_validate_with_retries__mutmut_33",
         "src.validation.x_validate_with_retries__mutmut_34",
         "src.validation.x_validate_with_retries__mutmut_35",
         "src.validation.x_validate_with_retries__mutmut_36",
@@ -1228,27 +1230,19 @@
         "src.validation.x_validate_with_retries__mutmut_42",
         "src.validation.x_validate_with_retries__mutmut_43",
         "src.validation.x_validate_with_retries__mutmut_44",
-        "src.validation.x_validate_with_retries__mutmut_45",
-        "src.validation.x_validate_with_retries__mutmut_46",
-        "src.validation.x_validate_with_retries__mutmut_47",
-        "src.validation.x_validate_with_retries__mutmut_5",
+        "src.validation.x_validate_with_retries__mutmut_49",
+        "src.validation.x_validate_with_retries__mutmut_50",
+        "src.validation.x_validate_with_retries__mutmut_51",
         "src.validation.x_validate_with_retries__mutmut_52",
         "src.validation.x_validate_with_retries__mutmut_53",
         "src.validation.x_validate_with_retries__mutmut_54",
         "src.validation.x_validate_with_retries__mutmut_55",
-        "src.validation.x_validate_with_retries__mutmut_56",
         "src.validation.x_validate_with_retries__mutmut_57",
         "src.validation.x_validate_with_retries__mutmut_58",
         "src.validation.x_validate_with_retries__mutmut_59",
-        "src.validation.x_validate_with_retries__mutmut_6",
-        "src.validation.x_validate_with_retries__mutmut_60",
-        "src.validation.x_validate_with_retries__mutmut_61",
-        "src.validation.x_validate_with_retries__mutmut_63",
-        "src.validation.x_validate_with_retries__mutmut_64",
-        "src.validation.x_validate_with_retries__mutmut_65",
-        "src.validation.x_validate_with_retries__mutmut_8"
+        "src.validation.x_validate_with_retries__mutmut_9"
       ],
-      "total": 65
+      "total": 59
     }
   },
   "garden_attestation": {
@@ -1299,7 +1293,7 @@
       ],
       "detail": "",
       "killed": 27,
-      "mutants": 74,
+      "mutants": 68,
       "ok": true
     },
     "unbounded-loop": {
@@ -1370,11 +1364,11 @@
       "total": 196
     },
     "src/validation.py": {
-      "classified": 277,
-      "kill_ratio": 0.6209,
+      "classified": 271,
+      "kill_ratio": 0.6347,
       "killed": 172,
-      "survived": 105,
-      "total": 287
+      "survived": 99,
+      "total": 281
     }
   },
   "run": {
@@ -1384,15 +1378,15 @@
       "timeout": "938eb71709f6",
       "type_check": "2e38e77b22c3"
     },
-    "git_commit": "5f9aeef3e139489e4e202ba762c969a32e0ebdce",
+    "git_commit": "be8712b65d890ee0834189ab26bae1300d78fe84",
     "scratch_dir": "/home/graemer/Projekte/Python/agent-pattern-mcp/mutants",
-    "stats_time": 25.423489103999998
+    "stats_time": 21.189784131
   },
   "schema": 1,
   "totals": {
-    "classified": 1632,
+    "classified": 1626,
     "killed": 1087,
-    "survived": 545,
-    "total": 1648
+    "survived": 539,
+    "total": 1642
   }
 }

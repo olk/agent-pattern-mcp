@@ -28,7 +28,6 @@ import tempfile
 from pathlib import Path
 
 from src.patterns.loader import (
-    QUALITY_ATTRIBUTES,
     PatternLoader,
 )
 

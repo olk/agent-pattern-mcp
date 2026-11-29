@@ -175,7 +175,7 @@ class TestGenerateAgentSystemToolInit:
         import logging
         caplog.set_level(logging.DEBUG)
 
-        tool = GenerateAgentSystemTool(agent=mock_agent, pipeline=mock_pipeline)
+        GenerateAgentSystemTool(agent=mock_agent, pipeline=mock_pipeline)
 
         assert "GenerateAgentSystemTool initialized" in caplog.text
 
@@ -282,7 +282,7 @@ class TestGenerateAgentSystemToolGenerate:
         ctx.error = AsyncMock()
 
         tool = GenerateAgentSystemTool(agent=mock_agent, pipeline=mock_pipeline)
-        result = await tool.generate(
+        await tool.generate(
             requirements="Build a scalable web application",
             topology="hierarchical",
             domain="web applications",

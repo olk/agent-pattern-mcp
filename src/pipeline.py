@@ -63,11 +63,10 @@ from workflows.events import StartEvent, StopEvent
 from src.agent import AgentSystemArchitect
 from src.config import EmbedderConfig, PipelineConfig, RetrievalConfig, RerankerConfig
 from src.design_normalization import denormalize_contracts
-from src.errors import ERROR_INVALID_AGENT_SYSTEM, MalformedAgentSystemOverviewError
+from src.errors import MalformedAgentSystemOverviewError
 from src.patterns.loader import PatternLoader
 from src.patterns.retriever import (
     DEFAULT_FALLBACK_TOPOLOGY,
-    DomainMatch,
     HybridPatternRetriever,
     RETRIEVAL_FUSION_MODE,
     RetrievalOutcome,
@@ -90,7 +89,7 @@ from src.schemas.contracts import (
 )
 
 from src.schemas.analysis import MatchedDomain, QUALITY_ATTRIBUTE_KEYS, RequirementWeights, TopologyCandidate
-from src.schemas.design import AgentSystemDesign, AgentSystemOverview
+from src.schemas.design import AgentSystemDesign
 from src.schemas.enums import AgentTopology, PatternCategory
 from src.schemas.evaluation import (
     AgentSystemEvaluation,
@@ -570,7 +569,6 @@ class AgentPatternPipeline(Workflow):
         self._bm25_retriever: Any | None = None
         self._fusion_top_k: int = 0
         self._retrieval_corpus_size: int = 0
-        self._all_domains: list[str] = []
 
         logger.debug(
             "AgentPatternPipeline initialized",
@@ -851,19 +849,6 @@ class AgentPatternPipeline(Workflow):
             if p.get("topology") == final_topology:
                 return p
         return None
-
-    def _selected_topology_score(
-        self,
-        analysis_result: AnalysisResult | None,
-        final_topology: str,
-    ) -> float | None:
-        """Return the analyze-phase effective score of the final selected topology.
-
-        Delegates to :meth:`_selected_topology_pattern`; returns None when no
-        scored pattern carries the final topology.
-        """
-        pattern = self._selected_topology_pattern(analysis_result, final_topology)
-        return _effective_pattern_score(pattern) if pattern is not None else None
 
     async def generate(
         self,
@@ -1376,7 +1361,6 @@ class AgentPatternPipeline(Workflow):
 
         self._bm25_retriever = build_bm25_retriever(nodes, bm25_k)
         self._retrieval_corpus_size = corpus_n
-        self._all_domains = all_domains
         # Lossless cap for the fused result set: the union of both legs can
         # never exceed dense_k + bm25_k.
         self._fusion_top_k = dense_k + bm25_k
@@ -1648,47 +1632,6 @@ that is not a populated {schema_name} call, is rejected and re-requested.
             recommendations.append("High agent count may impact cost efficiency - consider consolidation")
 
         return recommendations
-
-    def _add_monitoring_components(self, design: AgentSystemDesign) -> None:
-        """Add observability-related agents if not present."""
-        from src.schemas.components import Agent
-
-        has_monitoring = any(
-            "observability" in getattr(c, "role", "") or "" or "monitoring" in getattr(c, "name", "") or ""
-            for c in design.agents
-        )
-
-        if not has_monitoring:
-            design.agents.append(
-                Agent(
-                    id="observability-agent",
-                    name="Observability Agent",
-                    role="retriever",
-                    description="Centralized observability and monitoring agent",
-                    responsibilities=["metrics collection", "trace aggregation", "alerting"],
-                    llm_role=None,
-                )
-            )
-
-    def _add_security_components(self, design: AgentSystemDesign) -> None:
-        """Add safety-related agents if not present."""
-        from src.schemas.components import Agent
-
-        has_security = any(
-            "safety" in getattr(c, "role", "") or "" or "guard" in getattr(c, "role", "") or "" for c in design.agents
-        )
-
-        if not has_security:
-            design.agents.append(
-                Agent(
-                    id="safety-guard",
-                    name="Safety Guard Agent",
-                    role="critic",
-                    description="Safety and guardrails enforcement agent",
-                    responsibilities=["guardrail checks", "output validation", "kill-switch enforcement"],
-                    llm_role="reflection",
-                )
-            )
 
     # ──────────────────────────────────────────────────────────────────────────
     # Stage-2 analyze helpers: weight extraction + deterministic scoring

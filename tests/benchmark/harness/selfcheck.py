@@ -21,7 +21,6 @@ from typing import Any
 
 from tests.benchmark.harness.config import (
     SEED_PATH,
-    SCHEMA_PATH,
     load_corpus,
     load_schema,
 )

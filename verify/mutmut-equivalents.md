@@ -27,7 +27,7 @@ test gaps (kill them), not equivalents.
 
 | Function | Survivors | First-glance classification | Disposition |
 |---|---|---|---|
-| `src/validation.py::validate_with_retries` | 44/59 | **suspected test gap** — the E5 oracle drives `max_retries=2` only; loop-bound and branch-order mutants likely survive. Kill by parametrizing the retry budget and asserting exact call counts. | pending |
+| `src/validation.py::validate_with_retries` | 39/59 | **suspected test gap** — the E5 oracle drives `max_retries=2` only; loop-bound and branch-order mutants likely survive. Kill by parametrizing the retry budget and asserting exact call counts. (2026-11-29: 6 dead-store survivors removed with the `last_error` deletion; killed count unchanged at 20.) | pending |
 | `src/tools/jobs.py::_init` | 19/51 | likely gap — schema DDL string mutants are invisible to behaviour tests. Candidates for `# pragma: no mutate` once pragma semantics are verified on 3.7, or a `PRAGMA table_info` shape assertion. | pending |
 | `src/text_validation.py::__init__` (StripWindow/TextVerdict) | 11/11 | **closed by R1**: `test_text_validation_internals.py::TestStripWindowInit`/`TestTextVerdictInit` now kill the constant mutants — these rows should drop out at the next full run. | expect gone at next regen |
 | `src/tools/jobs.py::create_job` | 11/21 | gap — debug-log f-string mutants + `uuid4()`/timestamp interleave. Log mutants become observational if a caplog test is added; otherwise they are the ledger's first legitimate equivalents. | pending |

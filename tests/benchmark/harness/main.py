@@ -21,7 +21,6 @@ from tests.benchmark.harness.config import disable_embedding_cache, load_corpus
 from tests.benchmark.harness.offline import EXIT_INTEGRITY_FAILURE
 from tests.benchmark.harness.probes import (
     StageRecord,
-    StageRecorder,
     percentile_fields,
     request_stage_total_ms,
     residual_ms,
@@ -711,7 +710,6 @@ def _latency_row(outcome: Any, repeat: int) -> dict[str, Any]:
 
 def _latency_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Run-level latency block: e2e/residual distributions, stage table, overlap note."""
-    from tests.benchmark.harness.probes import stage_table as aggregate_stage_table
 
     e2e_values = [float(r["e2e_ms"]) for r in rows if r.get("e2e_ms") is not None]
     residuals = [float(r["residual_ms"]) for r in rows if r.get("residual_ms") is not None]

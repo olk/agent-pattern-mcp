@@ -39,7 +39,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import BaseModel
 
-from src.schemas.agent_system import AgentSystemDesignResponse, AgentSystemDesignResponseWire
 from src.schemas.analysis import RequirementWeights
 from src.schemas.evaluation import AgentSystemEvaluation
 

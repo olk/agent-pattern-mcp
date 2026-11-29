@@ -24,15 +24,6 @@ import click
 from tests.benchmark.harness.config import SEED_PATH, load_corpus
 
 
-def _family_positions(seed_path: Path) -> dict[str, int]:
-    """Per-category family size from the seed (1-based counts)."""
-    raw: dict[str, Any] = json.loads(seed_path.read_text(encoding="utf-8"))
-    counts: dict[str, int] = defaultdict(int)
-    for row in raw["scenarios"]:
-        counts[row["category"]] += 1
-    return dict(counts)
-
-
 def _observed_from_run(run_dir: Path) -> dict[str, dict[str, Any]]:
     """scenario_id → observed evidence from one run dir's scenario artifacts."""
     scenarios_dir = run_dir / "scenarios"
@@ -68,7 +59,6 @@ def build_drafts(
     for run_dir in run_dirs:
         observed.update(_observed_from_run(run_dir))
 
-    family_sizes = _family_positions(seed_path)
     drafts: list[dict[str, Any]] = []
     notes: list[str] = []
 

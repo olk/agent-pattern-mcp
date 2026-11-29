@@ -192,9 +192,7 @@ def _tolerant_json_loads(text: str) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def repair_json_validation_error(
-    exc: ValidationError, response_schema: type[BaseModel]
-) -> BaseModel | None:
+def repair_json_validation_error(exc: ValidationError, response_schema: type[BaseModel]) -> BaseModel | None:
     """Attempt tolerant recovery of an LLM output that failed JSON *parsing*.
 
     pydantic ``json_invalid`` errors (unquoted object keys, trailing commas,
@@ -292,16 +290,13 @@ async def validate_with_retries(  # noqa: UP047
         ValidationError: If all attempts (including repairs) fail validation.
         LLMError: If all attempts fail with provider errors after retries exhausted.
     """
-    last_error: Exception | None = None
     original_error: Exception | None = None
 
     try:
         return await initial_caller()
     except ValidationError as exc:
-        last_error = exc
         original_error = exc
     except LLMError as exc:
-        last_error = exc
         original_error = exc
 
     for attempt in range(max_retries):
@@ -338,16 +333,11 @@ async def validate_with_retries(  # noqa: UP047
 
         try:
             return await repair_caller(system_prompt, repair_user_prompt)
-        except ValidationError as exc:
-            last_error = exc
-        except LLMError as exc:
-            last_error = exc
+        except (ValidationError, LLMError):
+            pass
         except Exception as exc:
             logger.warning("Self-healing repair call failed: %s", exc)
-            last_error = exc
 
     if original_error is not None:
         raise original_error from None
-    raise RuntimeError(
-        f"validate_with_retries: all {max_retries + 1} attempts failed without known error"
-    )
+    raise RuntimeError(f"validate_with_retries: all {max_retries + 1} attempts failed without known error")

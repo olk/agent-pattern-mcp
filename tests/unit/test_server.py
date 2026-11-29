@@ -174,7 +174,7 @@ class TestMCPAgentPatternServerErrorHandling:
         """E-11: Verify FileNotFoundError has correct error code in logging"""
         # Test that when ConfigManager.load_config raises FileNotFoundError,
         # the error code ERR_011 is used for logging
-        server = MCPAgentPatternServer(config_path="/nonexistent/path/config.json")
+        MCPAgentPatternServer(config_path="/nonexistent/path/config.json")
 
         with patch('src.server.ConfigManager.load_config') as mock_load:
             mock_load.side_effect = FileNotFoundError("Configuration file not found at path: /nonexistent/path/config.json")
@@ -185,7 +185,7 @@ class TestMCPAgentPatternServerErrorHandling:
 
     def test_initialize_value_error_for_invalid_config(self):
         """E-11: Verify ValueError has correct error code in logging"""
-        server = MCPAgentPatternServer(config_path="/invalid/config.json")
+        MCPAgentPatternServer(config_path="/invalid/config.json")
 
         with patch('src.server.ConfigManager.load_config') as mock_load:
             mock_load.side_effect = ValueError("Invalid JSON configuration")
@@ -544,8 +544,6 @@ class TestJobTrioRegistration:
                     else "get_status" if name == "get_agent_design_status"
                     else "cancel",
                 )
-                # Walk the decorator chain to find annotations
-                ann = getattr(bound_method, "__annotations__", None)
                 # The @tool decorator sets tool_metadata on the function
                 tool_meta = getattr(bound_method, "tool_metadata", None)
                 if tool_meta is not None:
