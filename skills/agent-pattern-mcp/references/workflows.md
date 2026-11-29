@@ -53,7 +53,7 @@ Between polls, interleave useful work (or `bash sleep 15`); the poll call itself
 next stage boundary, so up to one LLM call may still land.
 
 **What the pipeline did:** analyse (topology + top-k patterns) → generate → evaluate →
-refine while `overall_score < 50`, up to `max_tries` attempts (default 2, ceiling 3).
+refine while `overall_score < min_quality_score` (default 50), up to `max_tries` attempts (config default 2, range 1–10).
 
 ---
 

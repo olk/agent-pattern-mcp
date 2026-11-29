@@ -10,9 +10,9 @@ Agent system design pipeline exposed by the `agent-pattern` MCP server:
 1. **Analyse** requirements + domain → recommended topology, top-k patterns, quality metrics
 2. **Generate** the design: agents (roles, tools, memory), relationships, tool contracts, state models, message contracts
 3. **Evaluate** against reliability, cost efficiency, latency, output quality, observability, safety
-4. **Refine** — retries generation while `final_quality_score < 50`, up to 3 generate attempts
+4. **Refine** — retries generation while the best `overall_score` stays below `min_quality_score` (default 50), up to `max_tries` generate attempts (config default 2, range 1–10)
 
-68 built-in patterns; extra ones can be dropped in as JSON in the server's pattern directory.
+68 built-in patterns; extra schema-conformant `<name>-pattern.json` files can be added to the server's pattern directory, then restart the server so it reloads the catalog and warms the indexes.
 
 ## OMP constraints (read first)
 
@@ -111,8 +111,8 @@ Pattern names carry no `-pattern` suffix: `react`, `chain-of-thought`, `supervis
 ## Interpreting results
 
 - `final_quality_score` (0–100): ≥ 75 strong, 50–74 notable tradeoffs, < 50 triggered automatic regeneration
-- `attempts` (1–3): > 1 means the pipeline self-healed — read `evaluation.recommendations` to see what changed
-- `evaluation.metrics` per attribute (1–10) plus `evaluation.risks`; treat scores < 70 as findings to fix
+- `attempts` (1–`max_tries`): > 1 means the pipeline self-healed — read `evaluation.recommendations` to see what changed
+- `evaluation.metrics[]` score 0–100 each, plus `evaluation.risks`; treat metric scores < 70 as findings to fix (the standalone `evaluate_agent_system` tool instead flattens `metrics` to 0–10)
 - `matched_domains`: retrieval scores; a low top score explains a fallback topology
 - `alternative_topologies`: `{pattern_name, topology, score}` runner-ups, deduplicated per topology
 - `final_pattern_name` is `""` when the topology was overridden or nothing scored; `is_fallback` marks the `react` fallback

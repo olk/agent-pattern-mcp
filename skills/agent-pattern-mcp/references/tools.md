@@ -35,6 +35,7 @@ next: Check server health or increase the MCP timeout; the request outcome is un
 | Code | Meaning | Tools |
 |------|---------|-------|
 | `ERR_001` | `requirements` / `criteria` / `domain` failed printable-text validation | analyze, generate, design, evaluate, submit |
+| `ERR_003` | failed to produce a design | generate |
 | `ERR_004` | supplied design lacks `overview` or `agents` | evaluate |
 | `ERR_009` | LLM provider error (credentials, quota, upstream failure) | analyze, generate, design, evaluate |
 | `ERR_012` | supplied design failed strict schema validation | evaluate |
@@ -69,7 +70,7 @@ Output (flat object):
 | `recommended_topology` | `AgentTopology` value of the top-scored pattern (or `single-agent-loop` substitution when `topology_fallback` is `true`) |
 | `recommended_pattern_name` | pattern that drove the recommendation (`""` when nothing scored) |
 | `selected_patterns` | top-k patterns with their scores and metadata |
-| `requirement_weights` | `{reliability, cost_efficiency, latency, output_quality, observability, safety, simplicity}`, each 0–1; priorities that drove deterministic scoring (`null` on the error path) |
+| `requirement_weights` | `{reliability, cost_efficiency, latency, output_quality, observability, safety, simplicity}`, each 0–1; priorities that drove deterministic scoring (`null` when the pipeline produced no weights) |
 | `topology_fallback` | `true` when `recommended_topology` is the threshold-substituted `single-agent-loop` default rather than the top-scored pattern's topology |
 | `quality_metrics` | `{reliability, cost_efficiency, latency, output_quality, observability, safety}`, each 0–10 |
 | `matched_domains` | top domain slugs with fusion scores |
@@ -286,6 +287,7 @@ scheme and OMP matched that sibling, so `read mcp://pattern://react` fails with
 `Pattern not found: react` while the tool route returns the pattern. Treat the tool route
 (`get_agent_pattern`, `list_agent_patterns`) as authoritative and use `mcp://` resource reads
 only when the target server is unambiguous.
+Valid `template://{name}` names (4): `react-single-agent-template`, `supervisor-worker-template`, `multi-agent-debate-template`, `agentic-rag-template`. `component://{type}` slugs derive from pattern `component_types` names via `slugify` (lowercased, `_`/whitespace → `-`); unknown names raise `Template not found: <name>` / `Component blueprint not found: <type>`.
 
 ## Prompts
 
