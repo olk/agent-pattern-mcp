@@ -81,7 +81,12 @@ Call design_agent_system with:
 
 Patterns are also exposed as MCP resources: `pattern://` (catalog list),
 `pattern://{name}` (full pattern JSON), `template://{name}` (curated design
-templates) and `component://{type}` (component blueprints).
+templates: `react-single-agent`, `supervisor-worker`, `multi-agent-debate`,
+`agentic-rag`) and `component://{type}` (component blueprints).
+
+> **Note:** where the sibling `architecture-pattern-mcp` server is also
+> connected, `pattern://{name}` is ambiguous (both servers register the
+> scheme) — the tool route (`get_agent_pattern`) is authoritative.
 
 ## Prompts (Slash Commands)
 
@@ -123,7 +128,7 @@ MCP clients implement **client-side idle timeouts** (typically 30–120 s). If n
 
 ### Solutions
 
-1. **Heartbeat defence (default)** — The server emits `progress` notifications every 30 s, resetting idle timers for most HTTP clients.
+1. **Heartbeat defence (default)** — The server emits `progress` notifications every 30 s (`TASKS_HEARTBEAT_INTERVAL_SECONDS`), resetting idle timers for most HTTP clients. TS-SDK clients (Claude Desktop, Cursor) do **not** reset on progress.
 
 2. **Async job trio** — For timeout-constrained clients (Claude Desktop, Cursor), use `submit_agent_design_job` + `get_agent_design_status` + `cancel_agent_design`. Returns a `job_id` immediately; poll every 10–30 s.
 
@@ -132,6 +137,8 @@ MCP clients implement **client-side idle timeouts** (typically 30–120 s). If n
 ## Quick start
 
 All images from Docker Hub — no git clone, no GitHub fetches. Config is baked into the image.
+
+> **Repo-based deploys:** for a dev compose stack (`:8821`, own TEI copies) or a persistent systemd stack (`:8811`, shared `pattern-tei-infra`), both with step-by-step verification probes, see [INSTALL.md](https://github.com/olk/agent-pattern-mcp/blob/main/INSTALL.md).
 
 ```bash
 mkdir agent-pattern-mcp && cd agent-pattern-mcp
@@ -224,7 +231,7 @@ services `Up` / `healthy`.
 
 ## Bringing your own LLM
 
-Override with any `.env` combination:
+Override with any `.env` combination (the repo's compose stacks in [INSTALL.md](https://github.com/olk/agent-pattern-mcp/blob/main/INSTALL.md) default to MiniMax instead — `GENERATOR_PROVIDER=minimax`, `GENERATOR_MODEL=minimax/MiniMax-M2.7`, `GENERATOR_BASE_URL=https://api.minimax.io/v1`):
 
 | Provider | `.env` additions |
 |---|---|
@@ -280,11 +287,18 @@ Full env var reference: [GitHub README → Configuration](https://github.com/olk
 
 ## Embedded reasoning MCPs
 
-The image bakes two Node-based reasoning MCP servers — `shannonthinking` and
-`code-reasoning` — into `/usr/local/lib/node_modules`. The pipeline invokes
-them directly via `node` (no runtime `npx` fetch); they act as structured
+The image bakes two Node-based reasoning MCP servers — `shannonthinking`
+(`server-shannon-thinking@0.1.1`) and `code-reasoning`
+(`@mettamatt/code-reasoning@0.8.1`) — into `/usr/local/lib/node_modules`. The
+pipeline invokes them directly via `node` (no runtime `npx` fetch inside
+Docker; outside Docker it falls back to `npx -y`); they act as structured
 scratchpads that validate and number the thoughts the pipeline's own LLM
 authors.
+
+Per-phase defaults (`src/reasoning/config.py::_default_per_phase`): analyze
+`["code", "shannon"]` × 4 thoughts, generate `["code"]` × 3, evaluate
+`["shannon"]` × 3, refine `["code", "shannon"]` × 2 — 12 authored thoughts,
+up to 18 serial subprocess calls per full design run.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -380,7 +394,7 @@ docker compose logs -f agent-pattern-mcp
 docker compose down
 
 # Pin a specific version
-TAG=1.0.3 docker compose up -d
+TAG=1.2.0 docker compose up -d
 ```
 
 On Linux with a shared host, restrict your `.env` file:
@@ -397,6 +411,7 @@ chmod 600 .env
 
 | Symptom | Fix |
 |---|---|
+| `GET /health` returns 404 | Expected — the server exposes no GET route; probe `POST /mcp` with the initialize payload instead |
 | `401 Unauthorized` from LLM | Check `GENERATOR_API_KEY` in `.env`; verify the key is active |
 | Tools not visible in the client | Verify the client URL matches `http://localhost:8821/mcp` (note the `/mcp` path); check `docker compose logs agent-pattern-mcp` |
 | Pattern catalog empty (`list_agent_patterns` returns nothing, log shows `Patterns directory does not exist`) | The image bakes the catalog at `/app/pattern` and sets `PATTERN_DIRECTORY` to it; if you override the variable, point it at a directory that actually contains `*-pattern.json` files (a bind mount must exist inside the container) |
@@ -409,7 +424,8 @@ chmod 600 .env
 ## Links
 
 - **GitHub** (source, docs, issue tracker): [olk/agent-pattern-mcp](https://github.com/olk/agent-pattern-mcp)
-- **GHCR mirror**: [ghcr.io/olk/agent-pattern-mcp](https://github.com/olk/agent-pattern-mcp/pkgs/container/agent-pattern-mcp)
+- **Install runbook** (agent-executed, repo-based Path A/B with probes): [INSTALL.md](https://github.com/olk/agent-pattern-mcp/blob/main/INSTALL.md)
+- **GHCR mirror**: [ghcr.io/olk/agent-pattern-mcp](https://github.com/olk/agent-pattern-mcp/pkgs/container/agent-pattern-mcp) (not anonymously pullable — use Docker Hub)
 - **TEI infrastructure** (embedder + reranker): [olk/pattern-tei-infra](https://github.com/olk/pattern-tei-infra) · [olkowa/pattern-tei-embed-gpu](https://hub.docker.com/r/olkowa/pattern-tei-embed-gpu) · [olkowa/pattern-tei-rerank-gpu](https://hub.docker.com/r/olkowa/pattern-tei-rerank-gpu)
 - **Sister project** (architecture design rather than agent design): [olk/architecture-pattern-mcp](https://github.com/olk/architecture-pattern-mcp)
 - **License**: [MIT](https://github.com/olk/agent-pattern-mcp/blob/main/LICENSE)
