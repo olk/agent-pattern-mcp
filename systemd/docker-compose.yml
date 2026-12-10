@@ -104,7 +104,7 @@ services:
     depends_on: []
 
     ports:
-      - "8811:8050"
+      - "${MCP_HOST_PORT:-8821}:8050"
     volumes:
       - /etc/agent-pattern-mcp/config:/app/config
       # Embedding-index snapshot (see the env var above): a NAMED volume keeps
