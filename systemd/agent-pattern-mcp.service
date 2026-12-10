@@ -12,7 +12,6 @@ RemainAfterExit=yes
 User=graemer
 WorkingDirectory=/etc/agent-pattern-mcp
 EnvironmentFile=/etc/agent-pattern-mcp/.env
-ExecStartPre=/usr/bin/docker image inspect agent-pattern-mcp:latest
 ExecStartPre=/usr/bin/docker compose config --quiet
 ExecStart=/usr/bin/docker compose up -d --remove-orphans
 ExecReload=/usr/bin/docker compose up -d --remove-orphans
