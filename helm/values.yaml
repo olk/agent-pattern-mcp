@@ -1,0 +1,175 @@
+# Default values for the agent-pattern-mcp Helm chart.
+#
+# Defaults mirror the production systemd Docker Compose stack of agent-pattern-mcp 1.2.0
+# (systemd/docker-compose.yml) and the published Docker Hub image
+# docker.io/olkowa/agent-pattern-mcp:1.2.0. Two deliberate differences: the generator is
+# DeepSeek V4.1 Flash via the OpenCode Go gateway instead of MiniMax-M2.7 (llm.*), and the lean
+# wire schema, a workaround for MiniMax-M2.7, is off (retrieval.useLeanWireSchema).
+
+nameOverride: ""
+# Fixed object name independent of the Helm release name so the in-cluster Service DNS is
+# stable: agent-pattern-mcp.ai.svc.cluster.local (port 8050).
+fullnameOverride: agent-pattern-mcp
+
+# The chart must be installed into namespace ai (`helm ... --namespace ai`). Deployment,
+# ConfigMap and Service templates fail the render when .Release.Namespace differs.
+namespace: ai
+
+# Optional imagePullSecrets for private registry mirrors; the Docker Hub repositories are
+# public and need no pull secret.
+imagePullSecrets: []
+
+# --- Docker Hub image ------------------------------------------------------------------------
+# Repository olkowa/agent-pattern-mcp (Makefile DOCKER_HUB_REPO; server.json identifier
+# docker.io/olkowa/agent-pattern-mcp:1.2.0).
+image:
+  repository: docker.io/olkowa/agent-pattern-mcp
+  # Release tag published on Docker Hub (Dockerfile LABEL version, server.json version 1.2.0).
+  tag: "1.2.0"
+  pullPolicy: IfNotPresent
+
+# MCP streamable-http sessions and the SQLite job store are kept in pod memory / local
+# container filesystem; keep 1 replica. If raised, the Service's ClientIP session affinity
+# pins each client IP to one pod.
+replicaCount: 1
+
+# Container listening port; the image CMD runs uvicorn on 0.0.0.0:8050 (PORT).
+containerPort: 8050
+
+# --- In-cluster Service exposure --------------------------------------------------------------
+service:
+  # ClusterIP only: other pods in the cluster reach the server; no Ingress, NodePort or
+  # LoadBalancer exposure. The template guards reject any other type.
+  type: ClusterIP
+  port: 8050
+  # MCP streamable-http sessions are kept in pod memory; ClientIP keeps a client on the same
+  # pod if replicaCount > 1. Use None to disable session affinity.
+  sessionAffinity: ClientIP
+  sessionAffinityTimeoutSeconds: 10800
+
+# --- Application runtime configuration (rendered into the ConfigMap as env vars) --------------
+# The image bakes config/config.json with {env:VAR:-default} placeholders; the ConfigMap sets
+# the corresponding env vars (templates/configmap.yaml).
+app:
+  configPath: /app/config/config.json
+  transport: streamable-http
+  host: 0.0.0.0
+  # Baked pattern catalogue inside the image (Dockerfile COPY pattern/*.json -> 68 patterns).
+  patternDirectory: /app/pattern
+  # Dense retrieval index snapshot; backed by an emptyDir volume in the Deployment.
+  # Must be an absolute path (it is also the volume mountPath).
+  embeddingCache: /var/cache/agent-pattern-mcp/embedding-index
+  # Wall-clock budget for one complete design run (all phases and retries).
+  pipelineTimeoutSeconds: "1200"
+  loggingLevel: INFO
+  loggingFormat: json
+  litellmLogLevel: WARNING
+
+# --- Embedding service: pattern-tei-infra chart (namespace ai, port 8080) ---------------------
+embedder:
+  provider: tei
+  # Service pattern-tei-embed (pattern-tei-infra chart values embed.name), port 8080
+  # (embed.service.port); the app uses the OpenAI-compatible /v1 route
+  # (systemd/docker-compose.yml EMBEDDER_BASE_URL).
+  baseUrl: http://pattern-tei-embed:8080/v1
+  # Client batch: 8 for the GPU lane (systemd compose default). Set to "4" for the CPU lane
+  # (systemd/docker-compose.cpu.yml; the CPU embedder caps client batches at 4).
+  batchSize: "8"
+  # TEI accepts any non-empty placeholder; not a credential.
+  apiKey: not-needed
+
+# --- Reranking service: pattern-tei-infra chart (namespace ai, port 8080) ---------------------
+reranker:
+  # Service pattern-tei-rerank (pattern-tei-infra chart values rerank.name), port 8080
+  # (rerank.service.port); systemd compose RERANKER_BASE_URL.
+  baseUrl: http://pattern-tei-rerank:8080
+  timeout: "30"
+  # Max texts per TEI /rerank request; must be <= min(MAX_CLIENT_BATCH_SIZE=48,
+  # MAX_CONCURRENT_REQUESTS=64) of pattern-tei-rerank.
+  maxBatchSize: "48"
+  # Max candidates kept after cross-encoder reranking (RETRIEVAL_RERANK_TOP_N).
+  rerankTopN: "10"
+
+# --- Generator LLM: DeepSeek V4.1 Flash via the OpenCode Go gateway ---------------------------
+# Same keys as the architecture-pattern-mcp chart, rendered as the GENERATOR_* env vars behind
+# the config/config.json placeholders (sessionId is the exception, see its comment).
+llm:
+  provider: openai # GENERATOR_PROVIDER (LiteLLM provider prefix)
+  model: openai/deepseek-v4.1-flash # GENERATOR_MODEL (DeepSeek V4.1 Flash)
+  baseUrl: https://opencode.ai/inference/go/v1 # GENERATOR_BASE_URL (OpenCode Go gateway)
+  # Sent as the x-opencode-session header; the OpenCode Go gateway rejects requests without it.
+  # agent-pattern-mcp has no GENERATOR_SESSION_ID setting, so the chart renders the header into
+  # OPENAI_CUSTOM_HEADERS, which the OpenAI SDK behind LiteLLM's openai provider applies to its
+  # requests. Set to "" for providers that do not need it; the variable is then omitted.
+  sessionId: agent-pattern-mcp
+  temperature: "0.1" # GENERATOR_TEMPERATURE
+  topP: "1.0" # GENERATOR_TOP_P
+  topK: "20" # GENERATOR_TOP_K (sent to the provider as top_k)
+  stream: "false" # GENERATOR_STREAM
+
+# --- OpenCode Go API key ----------------------------------------------------------------------
+# Pre-existing Secret in namespace ai, created out-of-band (see README). The chart never creates
+# the Secret and never receives the key value, so Helm release data does not store it. The
+# Secret may be shared: e.g. point name at the existing prompt-aneal-opencode-api-key Secret
+# (key OPENCODE_API_KEY).
+opencodeApiKey:
+  name: agent-pattern-mcp-opencode-api-key
+  key: OPENCODE_API_KEY
+
+# --- Retrieval tuning (systemd/docker-compose.yml production values) --------------------------
+retrieval:
+  bm25TopK: "20"
+  denseTopK: "20"
+  denseWeight: "0.7"
+  bm25Weight: "0.3"
+  topKPatterns: "5"
+  minFusionScore: "0.015"
+  # The compose stacks set "true" because MiniMax-M2.7 emits malformed JSON for the free-form
+  # contract fields. DeepSeek V4.1 Flash does not need the workaround; "false" keeps the
+  # top-level tool contracts in the generated design.
+  useLeanWireSchema: "false"
+  topologyScoreThreshold: "50.0"
+  analysisBlendWeight: "0.7"
+  fusionBlendWeight: "0.3"
+  weightSmoothingAlpha: "0.7"
+  verboseTiming: "false"
+
+# --- Embedded reasoning MCPs (off by default, as in systemd/docker-compose.yml) ---------------
+reasoning:
+  enabled: "false"
+  spawnTimeoutSeconds: "10"
+  stepTimeoutSeconds: "20"
+  maxTotalSteps: "8"
+  quietStderr: "true"
+  failFast: "true"
+
+# --- Progress heartbeat for long-running tool calls -------------------------------------------
+tasks:
+  heartbeatEnabled: "true"
+  heartbeatIntervalSeconds: "30"
+
+# --- Pod resources and security -----------------------------------------------------------------
+# Sizing assumption: the image idles at ~310 MiB RSS on the development host; limits leave
+# headroom for large design payloads.
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+# The image creates user mcpuser with uid/gid 1000 (Dockerfile useradd); numeric IDs are needed
+# for runAsNonRoot to pass. fsGroup 1000 makes the emptyDir embedding-cache volume writable.
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]

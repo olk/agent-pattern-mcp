@@ -1,0 +1,74 @@
+{{- include "agent-pattern-mcp.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "agent-pattern-mcp.configMapName" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-pattern-mcp.labels" . | nindent 4 }}
+# Non-secret runtime configuration for agent-pattern-mcp, injected into the container as
+# environment variables (envFrom). The image bakes config/config.json; its {env:VAR:-default}
+# placeholders are expanded from these values at load time.
+data:
+  # --- Server ---------------------------------------------------------------------------------
+  CONFIG_PATH: {{ .Values.app.configPath | quote }}
+  TRANSPORT: {{ .Values.app.transport | quote }}
+  HOST: {{ .Values.app.host | quote }}
+  PORT: {{ .Values.containerPort | quote }}
+  PATTERN_DIRECTORY: {{ .Values.app.patternDirectory | quote }}
+  EMBEDDING_CACHE: {{ .Values.app.embeddingCache | quote }}
+  PIPELINE_TIMEOUT_SECONDS: {{ .Values.app.pipelineTimeoutSeconds | quote }}
+  LOGGING_LEVEL: {{ .Values.app.loggingLevel | quote }}
+  LOGGING_FORMAT: {{ .Values.app.loggingFormat | quote }}
+  LITELLM_LOG_LEVEL: {{ .Values.app.litellmLogLevel | quote }}
+
+  # --- Embedder (pattern-tei-infra Service pattern-tei-embed:8080) ----------------------------
+  EMBEDDER_PROVIDER: {{ .Values.embedder.provider | quote }}
+  EMBEDDER_BASE_URL: {{ .Values.embedder.baseUrl | quote }}
+  EMBEDDER_BATCH_SIZE: {{ .Values.embedder.batchSize | quote }}
+  EMBEDDER_API_KEY: {{ .Values.embedder.apiKey | quote }}
+
+  # --- Reranker (pattern-tei-infra Service pattern-tei-rerank:8080) ---------------------------
+  RERANKER_BASE_URL: {{ .Values.reranker.baseUrl | quote }}
+  RERANKER_TIMEOUT: {{ .Values.reranker.timeout | quote }}
+  RERANKER_MAX_BATCH_SIZE: {{ .Values.reranker.maxBatchSize | quote }}
+  RETRIEVAL_RERANK_TOP_N: {{ .Values.reranker.rerankTopN | quote }}
+
+  # --- Generator LLM: DeepSeek V4.1 Flash via the OpenCode Go gateway -------------------------
+  # GENERATOR_API_KEY is NOT here: it comes from the pre-existing Secret (Deployment env).
+  GENERATOR_PROVIDER: {{ .Values.llm.provider | quote }}
+  GENERATOR_MODEL: {{ .Values.llm.model | quote }}
+  GENERATOR_BASE_URL: {{ .Values.llm.baseUrl | quote }}
+  GENERATOR_TEMPERATURE: {{ .Values.llm.temperature | quote }}
+  GENERATOR_TOP_P: {{ .Values.llm.topP | quote }}
+  GENERATOR_TOP_K: {{ .Values.llm.topK | quote }}
+  GENERATOR_STREAM: {{ .Values.llm.stream | quote }}
+  {{- with .Values.llm.sessionId }}
+  # Read by the OpenAI SDK ("Name: value" per line), not by config.json: the app has no session
+  # setting, and the OpenCode Go gateway rejects requests without this header.
+  OPENAI_CUSTOM_HEADERS: {{ printf "x-opencode-session: %s" . | quote }}
+  {{- end }}
+
+  # --- Retrieval tuning -----------------------------------------------------------------------
+  RETRIEVAL_BM25_TOP_K: {{ .Values.retrieval.bm25TopK | quote }}
+  RETRIEVAL_DENSE_TOP_K: {{ .Values.retrieval.denseTopK | quote }}
+  RETRIEVAL_DENSE_WEIGHT: {{ .Values.retrieval.denseWeight | quote }}
+  RETRIEVAL_BM25_WEIGHT: {{ .Values.retrieval.bm25Weight | quote }}
+  RETRIEVAL_TOP_K_PATTERNS: {{ .Values.retrieval.topKPatterns | quote }}
+  RETRIEVAL_MIN_FUSION_SCORE: {{ .Values.retrieval.minFusionScore | quote }}
+  RETRIEVAL_USE_LEAN_WIRE_SCHEMA: {{ .Values.retrieval.useLeanWireSchema | quote }}
+  RETRIEVAL_TOPOLOGY_SCORE_THRESHOLD: {{ .Values.retrieval.topologyScoreThreshold | quote }}
+  RETRIEVAL_ANALYSIS_BLEND_WEIGHT: {{ .Values.retrieval.analysisBlendWeight | quote }}
+  RETRIEVAL_FUSION_BLEND_WEIGHT: {{ .Values.retrieval.fusionBlendWeight | quote }}
+  RETRIEVAL_WEIGHT_SMOOTHING_ALPHA: {{ .Values.retrieval.weightSmoothingAlpha | quote }}
+  RETRIEVAL_VERBOSE_TIMING: {{ .Values.retrieval.verboseTiming | quote }}
+
+  # --- Embedded reasoning MCPs and heartbeat --------------------------------------------------
+  REASONING_ENABLED: {{ .Values.reasoning.enabled | quote }}
+  REASONING_SPAWN_TIMEOUT_SECONDS: {{ .Values.reasoning.spawnTimeoutSeconds | quote }}
+  REASONING_STEP_TIMEOUT_SECONDS: {{ .Values.reasoning.stepTimeoutSeconds | quote }}
+  REASONING_MAX_TOTAL_STEPS: {{ .Values.reasoning.maxTotalSteps | quote }}
+  REASONING_QUIET_STDERR: {{ .Values.reasoning.quietStderr | quote }}
+  REASONING_FAIL_FAST: {{ .Values.reasoning.failFast | quote }}
+  TASKS_HEARTBEAT_ENABLED: {{ .Values.tasks.heartbeatEnabled | quote }}
+  TASKS_HEARTBEAT_INTERVAL_SECONDS: {{ .Values.tasks.heartbeatIntervalSeconds | quote }}

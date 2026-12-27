@@ -1,0 +1,90 @@
+{{- include "agent-pattern-mcp.validate" . -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "agent-pattern-mcp.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-pattern-mcp.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "agent-pattern-mcp.selectorLabels" . | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      # Replace only after the new pod is Ready; the TCP readiness probe (port bound after
+      # startup warmup) gates the rollout.
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        {{- include "agent-pattern-mcp.labels" . | nindent 8 }}
+      annotations:
+        # Rolls the pod when the ConfigMap (env values) changes; envFrom values load only at
+        # container start.
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: agent-pattern-mcp
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.containerPort }}
+              protocol: TCP
+          # CONFIG_PATH (image ENV) points at the baked /app/config/config.json; every setting in
+          # config.json is a {env:VAR:-default} placeholder resolved from these env values.
+          envFrom:
+            - configMapRef:
+                name: {{ include "agent-pattern-mcp.configMapName" . }}
+          env:
+            # OpenCode Go API key, read from the pre-existing Secret and exposed as
+            # GENERATOR_API_KEY (config.json placeholder {env:GENERATOR_API_KEY}).
+            - name: GENERATOR_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "agent-pattern-mcp.apiKeySecretName" . }}
+                  key: {{ .Values.opencodeApiKey.key | quote }}
+          volumeMounts:
+            # Dense retrieval index snapshot (EMBEDDING_CACHE); survives container restarts
+            # inside the pod, rebuilt from pattern-tei-embed when the pod is replaced.
+            - name: embedding-cache
+              mountPath: {{ .Values.app.embeddingCache | quote }}
+          # The server binds port 8050 only after startup warmup (retrieval index); a TCP
+          # connect therefore means fully ready. GET /health is 404 by design.
+          startupProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: embedding-cache
+          emptyDir: {}
