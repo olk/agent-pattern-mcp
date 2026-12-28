@@ -1,18 +1,19 @@
 # Production Compose for systemd deployment.
 #
 # This file is a deployment variant of docker/docker-compose.yml:
-#   - No `build:` sections (images must be pre-built from the dev compose
-#     via `make docker-build-all` before enabling the service).
+#   - No `build:` sections. The image is pulled from Docker Hub and retagged
+#     by INSTALL.md B1, or built locally (`make docker-build`).
 #   - Absolute paths everywhere (no ${HOME}, no relative `build.context`).
-#   - The systemd unit injects COMPOSE_PROJECT_NAME=agpmcp-systemd so this
-#     stack is distinct from the dev compose AND from the sibling
+#   - COMPOSE_PROJECT_NAME=agpmcp-systemd and MCP_HOST_PORT=8811 come from the
+#     installed .env (INSTALL.md B2), so this stack is distinct from the dev
+#     compose AND from the sibling
 #     architecture-pattern-mcp systemd stack (apmcp-systemd): sharing a
 #     project label would make each `up -d --remove-orphans` delete the
 #     sibling container as an orphan.
 #   - TEI sidecars are NOT defined here — they live in the shared
-#     `pattern-tei-infra` stack (~/Projekte/Python/tei-infra/).  This
+#     `pattern-tei-infra` stack (https://github.com/olk/pattern-tei-infra).  This
 #     stack joins the `pattern-tei-shared` external network to reach them by DNS.
-#     Prerequisite: `systemctl enable --now pattern-tei-infra.service`.
+#     Prerequisite: INSTALL.md B0.
 #   - GPU lane by default (EMBEDDER_BATCH_SIZE=8 for the `-gpu` TEI pair in
 #     the infra stack); the CPU lane overlay (docker-compose.cpu.yml, batch 4)
 #     covers a CPU-only infra host — see systemd/README.md "CPU lane".
@@ -27,10 +28,13 @@ services:
     environment:
       - CONFIG_PATH=/app/config/config.json
 
-      - GENERATOR_PROVIDER=minimax
-      - GENERATOR_MODEL=minimax/MiniMax-M2.7
-      - GENERATOR_BASE_URL=https://api.minimax.io/v1
-      - GENERATOR_API_KEY=${MINIMAXAI_API_KEY}
+      # Generator (LLM): MiniMax M2.7 unless .env sets the GENERATOR_* variables.
+      # OPENAI_CUSTOM_HEADERS: see docker/docker-compose.yml (OpenCode Go gateway only).
+      - GENERATOR_PROVIDER=${GENERATOR_PROVIDER:-minimax}
+      - GENERATOR_MODEL=${GENERATOR_MODEL:-minimax/MiniMax-M2.7}
+      - GENERATOR_BASE_URL=${GENERATOR_BASE_URL:-https://api.minimax.io/v1}
+      - GENERATOR_API_KEY=${GENERATOR_API_KEY:-${MINIMAXAI_API_KEY:-}}
+      - OPENAI_CUSTOM_HEADERS=${OPENAI_CUSTOM_HEADERS:-}
       - GENERATOR_TEMPERATURE=0.1
       - GENERATOR_TOP_P=1.0
       - GENERATOR_TOP_K=20

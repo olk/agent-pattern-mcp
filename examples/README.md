@@ -12,22 +12,20 @@ the JSON result to stdout. One script, two modes:
 
 ## Quick Start
 
-**Terminal 1 — start the server:**
+Start the server as described in the [Quickstart](../README.md#-quickstart), then run the client:
 
 ```bash
-python -m src.main
-# Server listens on http://0.0.0.0:8050/mcp
+make client-analyze     # analyze (fast)
+make client-design      # full design
 ```
 
-**Terminal 2 — run the client:**
+The make targets use the Docker stack at `http://localhost:8821/mcp`. For a server
+elsewhere, set the address and call the script directly:
 
 ```bash
+export AGENT_CLIENT_URL=http://localhost:8050/mcp
 uv run python examples/agent_client.py                  # analyze (fast)
 uv run python examples/agent_client.py --tool design    # full design
-
-# or via make (server on http://localhost:8821/mcp):
-make client-analyze
-make client-design
 ```
 
 ## Output

@@ -26,9 +26,10 @@ An MCP (Model Context Protocol) server that provides agent system design experti
   - [Explore the pattern catalog](#explore-the-pattern-catalog)
 - [🛠️ Tools at a Glance](#️-tools-at-a-glance)
 - [📖 Pattern Catalog](#-pattern-catalog)
+- [The Other Pattern Servers](#the-other-pattern-servers)
 - [Install Alternatives](#install-alternatives)
-  - [Docker (manual)](#docker-manual)
-  - [Local Development (uv)](#local-development-uv)
+  - [Build the Images Yourself](#build-the-images-yourself)
+  - [Run from Source (uv)](#run-from-source-uv)
 - [Configuration](#configuration)
 - [Structured Reasoning (shannonthinking / code-reasoning)](#structured-reasoning-shannonthinking--code-reasoning)
 - [Extending with Custom Patterns](#extending-with-custom-patterns)
@@ -41,23 +42,30 @@ An MCP (Model Context Protocol) server that provides agent system design experti
 
 ## ⚡ Quickstart
 
+You need Docker with Compose 2.20 or newer on 64-bit x86 Linux. The images come ready-made from Docker Hub, so nothing is built on your machine. The GPU version also needs a GTX 10 series card or newer, the NVIDIA Container Toolkit 1.18 or newer, and Docker 28.3 or newer. `nvidia-ctk cdi list` must show `nvidia.com/gpu=all`.
+
 ```bash
-# 1. Clone
+# 1. Get the compose files
 git clone https://github.com/olk/agent-pattern-mcp.git && cd agent-pattern-mcp
 
-# 2. Add your API key (the dev compose reads MINIMAXAI_API_KEY and pins
-#    GENERATOR_PROVIDER=minimax)
-export MINIMAXAI_API_KEY=sk-...
+# 2. Create the settings file, then put your LLM provider's API key into docker/.env
+cp docker/.env.example docker/.env
 
-# 3. Start (needs images: `make docker-build-all` once, or prebuilt pulls
-#    per INSTALL.md Path A)
-docker compose -f docker/docker-compose.yml up -d
+# 3. Start the server and its two search models. Pick one:
+make docker-up-cpu     # any machine, 2.1 GB download
+make docker-up-gpu     # NVIDIA GPU, 6.2 GB download
 
-# 4. Demo (analyze-only: fast. For the full design: make client-design)
-make client-analyze
+# 4. Check: prints 200 once the server is ready
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8821/mcp \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"check","version":"0"}}}'
 ```
 
-Server starts on **streamable-http** at `http://localhost:8821/mcp` (dev compose host port; systemd uses 8811). Then connect your agent below.
+[Connect your agent](#-connect-your-agent) to `http://localhost:8821/mcp`, then ask it:
+
+> Look up the react pattern in agent-pattern. What does it cost me, and when should I avoid it?
+
+Lookups like this one need no LLM and no API key. Recommendations and designs do. To try a recommendation without an agent, run `make client-analyze` (needs [uv](https://docs.astral.sh/uv/)).
 
 ---
 
@@ -66,8 +74,9 @@ Server starts on **streamable-http** at `http://localhost:8821/mcp` (dev compose
 To have an AI coding agent install the Docker stack from prebuilt images (no local build), point it at **[INSTALL.md](INSTALL.md)** — the non-interactive agent runbook (copy-paste commands, expected outputs, verification probes).
 
 ```text
-Clone this repo, then follow INSTALL.md Path A (compose stack, port 8821).
-My generator API key is: sk-...
+Install agent-pattern-mcp by following Path A of
+https://raw.githubusercontent.com/olk/agent-pattern-mcp/main/INSTALL.md
+The API key is in the environment variable MINIMAXAI_API_KEY.
 ```
 
 Pick one path in `INSTALL.md`:
@@ -75,85 +84,59 @@ Pick one path in `INSTALL.md`:
 - **Path A — Compose stack** (`:8821`): evaluating / developing, no sudo needed. Own TEI sidecar copies.
 - **Path B — systemd stack** (`:8811`): persistent host service, starts at boot, needs `sudo`. Uses the shared `pattern-tei-infra` TEI stack.
 
-The agent needs a repo clone, Docker ≥ v2.20 with group membership, ~5 GB free, a `MINIMAXAI_API_KEY` (or another provider per `INSTALL.md#switching-the-generator-llm`), and linux/amd64 (on arm64 it builds locally via `make docker-build-all`). After install, continue with [Connect Your Agent](#-connect-your-agent) below.
+The agent needs git, Docker with Compose ≥ v2.20 and group membership, ~18 GB free (GPU images; about 5 GB for the CPU images), a `MINIMAXAI_API_KEY` (or another provider per `INSTALL.md#switching-the-generator-llm`), and linux/amd64 (on arm64 it builds locally via `make docker-build-all`). After install, continue with [Connect Your Agent](#-connect-your-agent) below.
 
 ---
 
 ## 🔌 Connect Your Agent
 
+Every client connects to the running server over HTTP. The API key stays in the server's settings, so clients don't need it. For a systemd install, use port 8811 instead of 8821.
+
 ### Claude Code
 
 ```bash
-# Install (one-time)
-uv pip install -e .
-
-# Run as stdio subprocess — pass API key via env
-claude mcp add agent-pattern \
-  -e GENERATOR_API_KEY=your_key \
-  -e GENERATOR_PROVIDER=openai \
-  -- agent-pattern-mcp --transport stdio
+claude mcp add --scope user --transport http agent-pattern http://localhost:8821/mcp
+claude mcp list
 ```
 
-Or add to your project for the whole team:
-
-```bash
-claude mcp add --scope project agent-pattern \
-  -e GENERATOR_API_KEY=your_key \
-  -- agent-pattern-mcp --transport stdio
-```
+`--scope user` adds the server for all your projects. Without it, only the folder you're in gets it. Use `--scope project` to share it with your team through `.mcp.json`.
 
 ### OpenCode
 
-OpenCode uses HTTP transport. Start the server first, then configure opencode:
-
 ```bash
-# Terminal 1: start the server
-docker compose -f docker/docker-compose.yml up --build   # serves :8821
-# or locally on the same port:
-uv run python -m src.main --port 8821
-
-# Terminal 2: add to ~/.config/opencode/opencode.json
+opencode mcp add agent-pattern --global --url http://localhost:8821/mcp
+opencode mcp list
 ```
+
+`--global` adds the server for all your projects, in `~/.config/opencode/opencode.json`. Without it, the entry goes into the `opencode.json` of the folder you're in. It looks like this (OpenCode 1 leaves out the `servers` level):
 
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "mcp": {
-    "agent-pattern": {
-      "type": "remote",
-      "url": "http://localhost:8821/mcp"
+    "servers": {
+      "agent-pattern": {
+        "type": "remote",
+        "url": "http://localhost:8821/mcp"
+      }
     }
   }
 }
 ```
 
-> **Note:** `GENERATOR_API_KEY` is read from the server's config file (`~/.config/agent-pattern-mcp/config.json`), not from opencode's environment.
-
 ### Codex CLI
 
 ```bash
-# Install (one-time)
-uv pip install -e .
+codex mcp add agent-pattern --url http://localhost:8821/mcp
+codex mcp list
 ```
 
-Add to `~/.codex/config.toml`:
+Codex stops a tool call after 60 seconds by default, and a full design takes minutes. Raise the limit in `~/.codex/config.toml` to the server's own, 20 minutes:
 
 ```toml
 [mcp_servers.agent-pattern]
-command = "agent-pattern-mcp"
-args = ["--transport", "stdio"]
-
-[mcp_servers.agent-pattern.env]
-GENERATOR_API_KEY = "your_key"
-GENERATOR_PROVIDER = "openai"
-```
-
-Or via CLI:
-
-```bash
-codex mcp add agent-pattern \
-  -e GENERATOR_API_KEY=your_key \
-  -- agent-pattern-mcp --transport stdio
+url = "http://localhost:8821/mcp"
+tool_timeout_sec = 1200
 ```
 
 ---
@@ -246,7 +229,7 @@ Call get_agent_design_status with:
 # When status is "failed", the error is in result.error
 ```
 
-In Python (via the MCP HTTP API directly — see `examples/agent_client_async.py`):
+In Python, with the [FastMCP](https://gofastmcp.com) client:
 
 ```python
 import asyncio
@@ -275,13 +258,15 @@ async def main():
                 break
 
         print(data.get("result", data))  # full design when completed
+
+asyncio.run(main())
 ```
 
 See `examples/agent_client_async.py` for the complete runnable example. Run it with:
 
 ```bash
-docker compose -f docker/docker-compose.yml up --build   # Terminal 1
-make client-async                                      # Terminal 2
+make docker-up-cpu     # or docker-up-gpu, see Quickstart
+make client-async
 ```
 
 ### Explore the pattern catalog
@@ -393,50 +378,64 @@ Required fields: `name`, `context`, `category`, `topology`, `suitable_domains`, 
 
 ---
 
+## The Other Pattern Servers
+
+Four servers cover four kinds of decisions. Each one runs on its own port, and none of them needs another.
+
+| Server | Question it answers | Patterns | Port (Docker) | Port (systemd) |
+|---|---|---|---|---|
+| **agent-pattern-mcp** (this one) | How should AI agents be arranged and kept safe? | 68 | 8821 | 8811 |
+| [architecture-pattern-mcp](https://github.com/olk/architecture-pattern-mcp) | How should the system be split up? | 128 | 8820 | 8810 |
+| [design-pattern-mcp](https://github.com/olk/design-pattern-mcp) | How should the code inside a component be structured? | 486 | 8822 | 8812 |
+| [blockchain-pattern-mcp](https://github.com/olk/blockchain-pattern-mcp) | How should an on-chain protocol be built, and how is it attacked? | 109 | 8823 | 8813 |
+
 ## Install Alternatives
 
-### Docker (manual)
+### Build the Images Yourself
+
+Useful after code changes, and on machines the published linux/amd64 images don't cover.
 
 ```bash
-# Build the image
-make docker-build
-
-# Run with your API key
-MINIMAXAI_API_KEY=your_key docker compose -f docker/docker-compose.yml up -d
+make docker-build docker-build-tei-cpu     # server + search models without a GPU
+make docker-build docker-build-tei         # server + search models for an NVIDIA GPU
 ```
 
-### Local Development (uv)
+Then remove the image lines from `docker/.env` and start with `make docker-up-cpu` or `make docker-up-gpu`. Without those lines, Compose uses the images you built.
 
-**Prerequisites:** Python 3.12+, [uv](https://github.com/astral-sh/uv)
+### Run from Source (uv)
+
+**Prerequisites:** Python 3.12+, [uv](https://github.com/astral-sh/uv), and Docker for the two search models.
 
 ```bash
 # Install
 make install
 
-# Configure
-cp config/config.json ~/.config/agent-pattern-mcp/config.json
-# Edit ~/.config/agent-pattern-mcp/config.json and set your GENERATOR_API_KEY
+# Start the search models on 127.0.0.1:18081 (embedder) and 127.0.0.1:18082 (reranker).
+# They use the images named in docker/.env (see Quickstart). Pick one:
+make benchmark-sidecars-up-cpu     # no GPU
+make benchmark-sidecars-up         # NVIDIA GPU
 
-# Run the server
-uv run python -m src.main --transport stdio              # for Claude Code / Codex
-uv run python -m src.main --port 8050                    # for OpenCode (HTTP, default)
+# Point the server at them and at your LLM provider
+export CONFIG_PATH=config/config.json PATTERN_DIRECTORY=pattern
+export EMBEDDER_BASE_URL=http://localhost:18081/v1 EMBEDDER_API_KEY=not-needed
+export RERANKER_BASE_URL=http://localhost:18082
+export GENERATOR_PROVIDER=minimax GENERATOR_MODEL=MiniMax-M2.7
+export GENERATOR_BASE_URL=https://api.minimax.io/v1 GENERATOR_API_KEY=your_key
+
+# Run the server on http://localhost:8050/mcp
+uv run agent-pattern-mcp --port 8050
+
+# Afterwards: stop the search models
+make docker-down
 ```
 
-Or use the installed console script (after `make install`):
-
-```bash
-agent-pattern-mcp --transport stdio
-```
-
-The TEI embedder (Qwen3-Embedding-0.6B) is required for domain-scoped pattern retrieval. Without it, the server falls back to the default pattern. Docker compose starts it automatically; local users must run it separately on port 8080.
-
-The retrieval legs are built at server startup: BM25 always, the FAISS dense leg from the [embedding-index cache](#embedding-index-cache-dense-retrieval-snapshot) when a valid snapshot exists (otherwise embedded from scratch). Startup stays fail-fast — every start makes one probe embedding call, so a misconfigured or unreachable TEI sidecar aborts warmup rather than breaking the user's first design request. Docker compose's `service_healthy` dependency ordering guarantees TEI is ready before the app starts.
+The retrieval legs are built at server startup: BM25 always, the FAISS dense leg from the [embedding-index cache](#embedding-index-cache-dense-retrieval-snapshot) when a valid snapshot exists (otherwise embedded from scratch). Startup is fail-fast: every start makes one probe call to the embedder (Qwen3-Embedding-0.6B), so the server refuses to start when the embedder is unreachable instead of breaking your first design request. In the Docker stack, `service_healthy` dependencies guarantee that both search models are ready first.
 
 > **TEI startup:** both sidecar images (`docker/Dockerfile.tei-embed-gpu`, `docker/Dockerfile.tei-rerank-gpu`, with `-cpu` mates for GPU-less hosts) ship a self-built TEI router (v1.9.4 + unmerged [PR #884](https://github.com/huggingface/text-embeddings-inference/pull/884)) with `WARMUP_TOKENS=0` by default — this skips the synthetic warmup pass (measured ~131 s embed / ~78 s rerank) so containers become ready after weight load only. Override per sidecar via `TEI_WARMUP_TOKENS` / `TEI_RERANK_WARMUP_TOKENS` (positive N warms with N tokens instead; values > `MAX_BATCH_TOKENS` are rejected at startup).
 
-**GPU TEI:** both sidecars are CUDA images (`cuda-1.9` base) with a self-built router built for sm_61 as the minimum — a Pascal card (compute capability 6.1) sits below the stock image's 75 floor, so the router is compiled from the same TEI tag with the non-flash CUDA feature set and overwrites the stock binary. The embedded PTX JIT-compiles on newer cards, so the same image serves sm >= 61 (Ampere/Ada/Hopper/Blackwell); sm_60 and below are unsupported. First model load on a newer card pays a one-time JIT compile, and sm_61 is the only hardware tested so far. Both serve safetensors weights through candle (no ONNX). `make docker-up` requires an NVIDIA GPU via the container toolkit (CDI reservation in `docker/docker-compose.yml`). GPU-less hosts use the CPU pair instead (`docker/Dockerfile.tei-*-cpu`, candle backend, same safetensors repos, local build only — only `-gpu` is published) via `make docker-build-tei-cpu` + `make docker-up-cpu`; the embedding-index snapshot is shared between lanes, so switching never re-embeds.
+**GPU TEI:** both sidecars are CUDA images (`cuda-1.9` base) with a self-built router built for sm_61 as the minimum — a Pascal card (compute capability 6.1) sits below the stock image's 75 floor, so the router is compiled from the same TEI tag with the non-flash CUDA feature set and overwrites the stock binary. The embedded PTX JIT-compiles on newer cards, so the same image serves sm >= 61 (Ampere/Ada/Hopper/Blackwell); sm_60 and below are unsupported. First model load on a newer card pays a one-time JIT compile, and sm_61 is the only hardware tested so far. Both serve safetensors weights through candle (no ONNX). `make docker-up` requires an NVIDIA GPU via the container toolkit (CDI reservation in `docker/docker-compose.yml`). GPU-less hosts use the CPU pair instead (`docker/Dockerfile.tei-*-cpu`, same models, published like the `-gpu` pair) via `make docker-up-cpu`, or build it with `make docker-build-tei-cpu`; the embedding-index snapshot is shared between lanes, so switching never re-embeds.
 
-**Already-running embedder/reranker:** when embedding and reranking endpoints already run on other servers, point the MCP server at them and skip the sidecars (`docker/docker-compose.hub.yml` starts the MCP server only and wires exactly this). The remote embedder must be TEI serving the same model — keep `EMBEDDER_PROVIDER=tei` and set `EMBEDDER_BASE_URL` to its OpenAI-compatible route (`http://<host>:8080/v1`, the `config.json` default). This server's embedder config has **no `model` field** (`src/patterns/embedder.py::build_embedder` sends an empty model name for the non-`tei` providers), so `openai` / `ollama` / `vllm` / `hosted_vllm` cannot address an arbitrary remote model without a code change. The reranker is **not** a LiteLLM client — it POSTs `{RERANKER_BASE_URL}/rerank` directly (default `http://pattern-tei-rerank:8080`, no `/v1`); provider/model syntax in the [LiteLLM embedding docs](https://docs.litellm.ai/docs/embedding/supported_embedding) applies to the embedder only. `EMBEDDER_API_KEY` is forwarded as the LiteLLM `api_key` (any non-empty string satisfies a no-auth TEI).
+**Already-running embedder/reranker:** when embedding and reranking endpoints already run on other servers, point the MCP server at them and skip the sidecars (`systemd/docker-compose.yml` is an example: it starts the MCP server only). The remote embedder must be TEI serving the same model — keep `EMBEDDER_PROVIDER=tei` and set `EMBEDDER_BASE_URL` to its OpenAI-compatible route (`http://<host>:8080/v1`, the `config.json` default). This server's embedder config has **no `model` field** (`src/patterns/embedder.py::build_embedder` sends an empty model name for the non-`tei` providers), so `openai` / `ollama` / `vllm` / `hosted_vllm` cannot address an arbitrary remote model without a code change. The reranker is **not** a LiteLLM client — it POSTs `{RERANKER_BASE_URL}/rerank` directly (default `http://pattern-tei-rerank:8080`, no `/v1`); provider/model syntax in the [LiteLLM embedding docs](https://docs.litellm.ai/docs/embedding/supported_embedding) applies to the embedder only. `EMBEDDER_API_KEY` is forwarded as the LiteLLM `api_key` (any non-empty string satisfies a no-auth TEI).
 
 ---
 
@@ -507,7 +506,7 @@ If the configured model already contains a provider prefix (e.g. `openai/gpt-4o-
 | `GENERATOR_API_KEY` | *(required)* | API key for your LLM provider (passed to LiteLLM as `api_key`) |
 | `GENERATOR_PROVIDER` | `openai` | LiteLLM provider prefix: `openai`, `anthropic`, `openrouter`, … — see [LiteLLM Providers](https://docs.litellm.ai/docs/providers) |
 | `GENERATOR_BASE_URL` | `https://api.openai.com/v1` | API base URL (passed to LiteLLM as `api_base`) |
-| `GENERATOR_MODEL` | `gpt-4o-mini` | Model name; final model string is `<GENERATOR_PROVIDER>/<GENERATOR_MODEL>` (LiteLLM syntax) |
+| `GENERATOR_MODEL` | `gpt-4o-mini` | Model name; final model string is `<GENERATOR_PROVIDER>/<GENERATOR_MODEL>` (LiteLLM syntax). Always set it: [OpenAI shuts `gpt-4o-mini` down on 14 January 2027](https://developers.openai.com/api/docs/deprecations). The Docker stacks set `minimax/MiniMax-M2.7` |
 | `GENERATOR_TEMPERATURE` | `0.1` | Sampling temperature |
 | `GENERATOR_TOP_P` | `1.0` | Top-p sampling |
 | `GENERATOR_TOP_K` | `20` | Top-k sampling |
@@ -729,10 +728,10 @@ These clients cannot be reconfigured to accept longer timeouts — the timeout i
 |---|---|---|
 | Claude Code | ~300 s | Heartbeat every 30 s resets idle timer |
 | OpenCode | ~300 s | Heartbeat every 30 s resets idle timer |
-| Codex CLI | ~300 s | Heartbeat every 30 s resets idle timer |
+| Codex CLI | 60 s | Raise `tool_timeout_sec` in `~/.codex/config.toml` ([Codex CLI](#codex-cli)) |
 | Other HTTP-transport agents | varies | Most reset on any received data |
 
-Works for these because their idle timers are reset by any incoming data — the heartbeat `progress` notifications sent from a parallel async task on the server are received by the client, resetting its clock.
+The heartbeat works because an idle timer is reset by any incoming data: the `progress` notifications sent from a parallel async task on the server reach the client and reset its clock. Codex limits the whole call instead, so it needs the higher setting.
 
 ### The heartbeat defence (applied by default)
 
@@ -758,13 +757,13 @@ The job store is SQLite at `~/.config/agent-pattern-mcp/jobs.db` (configurable v
 
 ### Bypassing client timeouts with a direct HTTP client
 
-The example client in `examples/agent_client.py` is a **direct Python HTTP client** — it is not an MCP agent. It calls the server over HTTP without an MCP SDK, and therefore has **no client-side idle timeout**: it makes a single blocking request and waits for the full response.
+The example client in `examples/agent_client.py` is a **direct Python client** — it is not an MCP agent. It calls the server over HTTP through the FastMCP client without any client-side idle timeout: it makes a single blocking request and waits for the full response.
 
 ```bash
-# Start the server (from project root)
-docker compose -f docker/docker-compose.yml up --build
+# Start the server (from project root; docker-up-gpu with an NVIDIA GPU)
+make docker-up-cpu
 
-# In another terminal: fast analyze demo / full design demo (minutes)
+# Fast analyze demo / full design demo (minutes)
 make client-analyze        # analyze_agent_system only
 make client-design         # design_agent_system, the long synchronous call
 ```
@@ -779,7 +778,11 @@ Both targets drive the same direct client (`--tool analyze|design`). `make clien
 
 1. Check the agent's MCP connection: Claude Code `/mcp`, OpenCode `opencode mcp list`, Codex `codex mcp list`
 2. Verify the server process started: compose logs should show `MCPAgentPatternServer initialized`
-3. Confirm the TEI embedder is healthy: `docker exec agent-pattern-mcp python -c "import urllib.request; print(urllib.request.urlopen('http://pattern-tei-embed:8080/health').status)"`
+3. Confirm that all three containers are healthy: `docker ps --filter name=agent-pattern`
+
+### "pull access denied for agent-pattern-tei-..."
+
+Compose is looking for images you haven't built. Create `docker/.env` from `docker/.env.example` to use the published ones ([Quickstart](#-quickstart)), or [build them yourself](#build-the-images-yourself).
 
 ### "Connection refused" or timeout errors
 
@@ -789,8 +792,9 @@ The server waits for the TEI embedder to become healthy:
 docker compose -f docker/docker-compose.yml logs agent-pattern-mcp
 ```
 
-### LLM provider errors (502 / 401)
+### LLM provider errors (401 / 410 / 502)
 
+- 410 or `ModelDeprecated`: the provider retired the model. Set a current one as `GENERATOR_MODEL` in `docker/.env` and run the start command again
 - Confirm `GENERATOR_API_KEY` is set and not expired
 - Verify `GENERATOR_BASE_URL` matches your provider's endpoint
 - If using a proxy, check reachability from inside the container
@@ -820,10 +824,10 @@ docker compose -f docker/docker-compose.yml logs agent-pattern-mcp
 | `make client-async` | Run the async job trio demo (requires server running) |
 | `make docker-build` | Build the MCP server Docker image |
 | `make docker-build-tei` | Build the GPU TEI pair (embedder + reranker, CUDA, sm_61 minimum) |
-| `make docker-build-tei-cpu` | Build the CPU TEI pair (local build, never published) |
+| `make docker-build-tei-cpu` | Build the CPU TEI pair |
 | `make docker-build-all` | Build server + GPU TEI pair + CPU TEI pair |
 | `make docker-publish` | Push image to Docker Hub + GHCR (version + latest) |
-| `make docker-up` | Start the dev stack on the GPU pair (needs an NVIDIA GPU) |
+| `make docker-up-gpu` | Start the dev stack on the GPU pair (needs an NVIDIA GPU; alias `make docker-up`) |
 | `make docker-up-cpu` | Start the dev stack on the CPU pair (no GPU needed) |
 | `make docker-down` | Stop all services |
 
@@ -833,8 +837,8 @@ docker compose -f docker/docker-compose.yml logs agent-pattern-mcp
 make install                      # First-time setup
 uv run pre-commit install         # First-time setup: commit hook
 make check-all                    # Before pushing (lint + types + dead code + deps)
-make docker-build-all             # Build all images (first time and after code changes)
-make docker-up                    # Start services (GPU lane; docker-up-cpu without a GPU)
+make docker-build-all             # Build all images (after code changes)
+make docker-up-gpu                # Start them (remove the image lines from docker/.env first)
 make docker-logs-follow           # Watch logs
 make docker-down                  # Stop
 ```
@@ -843,18 +847,15 @@ make docker-down                  # Stop
 
 ## Publishing
 
-The server and the GPU TEI pair are published to two registries simultaneously
-(the `-cpu` pair is a local build, never published):
+This repo publishes the MCP server image. The search models are shared by all four pattern servers and published from [pattern-tei-infra](https://github.com/olk/pattern-tei-infra) under the same version tag:
 
-| Image | Docker Hub | GHCR | Tags |
+| Image | Docker Hub | GHCR | Published from |
 |---|---|---|---|
-| MCP server | `olkowa/agent-pattern-mcp` | `ghcr.io/olk/agent-pattern-mcp` | `$(DOCKER_TAG)`, `latest` |
-| TEI embedder (GPU) | `olkowa/pattern-tei-embed-gpu` | `ghcr.io/olk/pattern-tei-embed-gpu` | `$(DOCKER_TAG)`, `latest` |
-| TEI reranker (GPU) | `olkowa/pattern-tei-rerank-gpu` | `ghcr.io/olk/pattern-tei-rerank-gpu` | `$(DOCKER_TAG)`, `latest` |
+| MCP server | `olkowa/agent-pattern-mcp` | `ghcr.io/olk/agent-pattern-mcp` | this repo |
+| TEI embedder | `olkowa/pattern-tei-embed-gpu`, `olkowa/pattern-tei-embed-cpu` | `ghcr.io/olk/pattern-tei-embed-*` | pattern-tei-infra |
+| TEI reranker | `olkowa/pattern-tei-rerank-gpu`, `olkowa/pattern-tei-rerank-cpu` | `ghcr.io/olk/pattern-tei-rerank-*` | pattern-tei-infra |
 
-All three images share the same `$(DOCKER_TAG)` (the version from `pyproject.toml`), so `tei:1.0.3` always ships with `mcp:1.0.3`. Blob deduplication keeps re-tagging unchanged TEI images cheap.
-
-> **Bandwidth note:** the TEI embedder image is ~5 GB (ONNX fp32 weights baked in). First push to each registry is ~5 GB upload. Subsequent pushes are incremental — only changed layers are transferred.
+Every image is tagged with `$(DOCKER_TAG)` (the version from `pyproject.toml`) and `latest`.
 
 ### Prerequisites
 
@@ -868,9 +869,7 @@ All three images share the same `$(DOCKER_TAG)` (the version from `pyproject.tom
 # 1. Login to GHCR (interactive — paste token at the password prompt)
 docker login ghcr.io -u olk
 
-# 2. Build and push all three images (MCP + TEI embedder + TEI reranker)
-#    The umbrella target builds the MCP image, tags it, pushes it, creates the git tag,
-#    then builds and pushes each TEI image in sequence.
+# 2. Build, tag and push the MCP image, and create the git tag
 make docker-publish-all
 
 # 3. Logout from GHCR immediately after publishing
@@ -880,21 +879,21 @@ docker logout ghcr.io
 
 On subsequent publishes repeat steps 1–3. If your PAT has expired, generate a new one at the link above.
 
+### Docker Hub page
+
+Docker Hub doesn't read this repository, so update the page by hand after a release. Paste [docs/dockerhub.md](docs/dockerhub.md) into **Repository overview**, and set:
+
+- Description: `MCP server with 68 patterns for building AI agents, for Claude Code, Codex and other coding agents`
+- Categories: *Developer tools* and *Machine learning & AI*
+
 ### First push — set packages public (GHCR only)
 
-GHCR packages default to **private**. After the first `make docker-publish-all`, flip all three packages to public:
-
-| Package | Settings URL |
-|---|---|
-| MCP server | `https://github.com/users/olk/packages/container/agent-pattern-mcp/settings` |
-| TEI embedder | `https://github.com/users/olk/packages/container/pattern-tei-embed-gpu/settings` |
-| TEI reranker | `https://github.com/users/olk/packages/container/pattern-tei-rerank-gpu/settings` |
-
-Set each to **Public** and save.
+GHCR packages default to **private**. After the first `make docker-publish-all`, set the package to **Public** at
+`https://github.com/users/olk/packages/container/agent-pattern-mcp/settings`.
 
 ### Partial failure recovery
 
-If the push fails mid-way (e.g., GHCR auth was not configured), Docker Hub layers are already uploaded. After fixing auth, re-running `make docker-publish-all` is safe — each registry reports a cache hit for already-uploaded layers and completes the remaining push. For targeted retries, individual images can be pushed with `make docker-publish-tei` or `make docker-publish-tei-rerank`.
+If the push fails mid-way (e.g., GHCR auth was not configured), Docker Hub layers are already uploaded. After fixing auth, re-running `make docker-publish-all` is safe — each registry reports a cache hit for already-uploaded layers and completes the remaining push.
 
 ---
 
@@ -914,7 +913,7 @@ The `systemd/` directory contains three files:
 | `systemd/README.md` | Full runbook with install, verify, and troubleshooting |
 
 The production compose file is a deployment variant of `docker/docker-compose.yml`:
-it has no `build:` sections (images must be pre-built), uses absolute paths, and
+it has no `build:` sections (INSTALL.md B1 pulls the image), uses absolute paths, and
 lives under `/etc/agent-pattern-mcp/` on the host. The systemd-managed
 project uses the distinct name `agpmcp-systemd` — distinct from both the dev
 compose and the sibling `architecture-pattern-mcp` systemd stack
@@ -929,69 +928,13 @@ other's container as an orphan.
 > (reranker).  The systemd MCP stack joins that network and reaches them by
 > those DNS names.
 >
-> **Prerequisite — one-time TEI infra setup:**
->
-> ```bash
-> # Clone the infra stack (if not already on the host)
-> git clone https://github.com/olk/pattern-tei-infra.git ~/pattern-tei-infra
->
-> # Install and enable the pattern-tei-infra systemd unit
-> sudo install -m 644 ~/pattern-tei-infra/pattern-tei-infra.service \
->                 /etc/systemd/system/
-> sudo systemctl daemon-reload
-> sudo systemctl enable --now pattern-tei-infra.service
-> # Wait ~2 min for the TEI sidecars to become healthy
-> ```
->
-> **Start `agent-pattern-mcp.service` only AFTER** `pattern-tei-infra.service`
-> is `active (running)`. See
-> [`pattern-tei-infra/README.md`](https://github.com/olk/pattern-tei-infra/README.md)
-> for full details.
-
-### Prerequisites
-
-- systemd-based Linux host with Docker (`docker compose version`).
-- `<user>` is in the `docker` group.
-- Both images pre-built locally (`make docker-build-all` from the repo).
-- **Shared TEI infra stack installed and enabled** (see tei-infra README).
+> **Prerequisite:** the shared stack is installed and enabled by INSTALL.md B0.
 
 ### Install
 
-```bash
-# 0. Install + enable shared TEI infra (once)
-sudo install -m 644 {HOME}/pattern-tei-infra/pattern-tei-infra.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now pattern-tei-infra.service
-
-# 1. Build images (once)
-make docker-build-all
-
-# 2. Deploy /etc/agent-pattern-mcp/
-sudo install -d /etc/agent-pattern-mcp/config
-sudo install -m 644 systemd/docker-compose.yml /etc/agent-pattern-mcp/
-sudo install -m 644 ~/.config/agent-pattern-mcp/config.json /etc/agent-pattern-mcp/config/
-
-# 3. Create the .env file (root:docker 640) and edit it.
-#     640 root:docker — not 600 root:root — so the systemd service
-#     running as User=graemer (a member of the `docker` group) can read this
-#     file when docker compose auto-loads it.  The `docker` group is
-#     effectively privileged; this is the standard trade-off for non-root
-#     systemd services that manage Docker containers.
-sudo install -o root -g docker -m 640 /dev/null /etc/agent-pattern-mcp/.env
-sudo $EDITOR /etc/agent-pattern-mcp/.env
-# Contents:
-#   MINIMAXAI_API_KEY=sk-...
-#   COMPOSE_PROJECT_NAME=agpmcp-systemd
-
-# 4. Install and enable the service.
-sudo install -m 644 systemd/agent-pattern-mcp.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now agent-pattern-mcp.service
-```
-
-> **Prebuilt-image shortcut:** for the no-build install from Docker Hub
-> (pull + retag, JSON-RPC probe, day-2 operations), see
-> [INSTALL.md](INSTALL.md) Path B instead.
+**Follow [INSTALL.md, Path B](INSTALL.md#path-b--systemd-stack-persistent-sudo-required)**,
+yourself or through an AI agent: B0 shared TEI infra, B1 image pull, B2
+`/etc/agent-pattern-mcp/` files and `.env`, B3 unit install, B4 verification.
 
 ### Verify
 
@@ -1023,8 +966,8 @@ docker compose -p agpmcp-systemd -f /etc/agent-pattern-mcp/docker-compose.yml lo
 ### Updating the stack
 
 ```bash
-make docker-build-all                     # rebuild both images
-sudo systemctl reload agent-pattern-mcp   # recreate containers
+# Published release: re-run INSTALL.md B1 (pull + retag). Local build: make docker-build. Then:
+sudo systemctl reload agent-pattern-mcp   # recreate the container
 ```
 
 ### Uninstall

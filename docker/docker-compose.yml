@@ -2,9 +2,11 @@
 #
 # Dev variant (distinct from the systemd/production stack at
 # systemd/docker-compose.yml and /etc/agent-pattern-mcp/):
-#   - Runs prebuilt local images — there are NO `build:` sections here, so
-#     `up --build` rebuilds nothing. Build first with `make docker-build-all`
-#     (re-tags `:latest`, which is what this file references).
+#   - Images, LLM provider and API key come from docker/.env (template:
+#     docker/.env.example), which Compose reads by itself; the repo-root .env
+#     is NOT read. Without docker/.env, the image names below are the ones
+#     `make docker-build-all` produces. There are NO `build:` sections here,
+#     so `up --build` rebuilds nothing.
 #   - GPU lane by default: the TEI sidecars below are the `-gpu` pair (CUDA,
 #     sm_61 minimum) with a CDI GPU reservation. GPU-less hosts use the CPU
 #     lane instead: `make docker-up-cpu` merges docker-compose.cpu.yml (the
@@ -17,10 +19,9 @@
 #   - Default host port is 8821 (systemd uses 8811) so dev and prod can coexist.
 #
 # Usage:
-#   export MINIMAXAI_API_KEY=sk-...    # or put it in docker/.env (gitignored —
-#                                      # compose auto-loads the .env next to this
-#                                      # file; the repo-root .env is NOT read)
-#   make docker-up                     # GPU lane; or: make docker-up-cpu (no GPU needed)
+#   cp docker/.env.example docker/.env   # then put the API key into docker/.env
+#   make docker-up-cpu                   # no GPU needed
+#   make docker-up-gpu                   # GPU lane (alias: make docker-up)
 
 name: agent-pattern-mcp-dev
 
@@ -31,10 +32,15 @@ services:
     environment:
       - CONFIG_PATH=/app/config/config.json
 
-      - GENERATOR_PROVIDER=minimax
-      - GENERATOR_MODEL=minimax/MiniMax-M2.7
-      - GENERATOR_BASE_URL=https://api.minimax.io/v1
-      - GENERATOR_API_KEY=${MINIMAXAI_API_KEY}
+      # Generator (LLM): MiniMax M2.7 unless docker/.env or the shell sets the
+      # GENERATOR_* variables. OPENAI_CUSTOM_HEADERS (read by the OpenAI SDK behind
+      # LiteLLM's openai provider) carries the x-opencode-session header that the
+      # OpenCode Go gateway requires; empty = no extra header.
+      - GENERATOR_PROVIDER=${GENERATOR_PROVIDER:-minimax}
+      - GENERATOR_MODEL=${GENERATOR_MODEL:-minimax/MiniMax-M2.7}
+      - GENERATOR_BASE_URL=${GENERATOR_BASE_URL:-https://api.minimax.io/v1}
+      - GENERATOR_API_KEY=${GENERATOR_API_KEY:-${MINIMAXAI_API_KEY:-}}
+      - OPENAI_CUSTOM_HEADERS=${OPENAI_CUSTOM_HEADERS:-}
       - GENERATOR_TEMPERATURE=0.1
       - GENERATOR_TOP_P=1.0
       - GENERATOR_TOP_K=20

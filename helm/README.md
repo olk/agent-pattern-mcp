@@ -2,7 +2,7 @@
 
 Deploys the **agent-pattern-mcp** MCP server (streamable HTTP transport) into namespace `ai`.
 
-- Image: Docker Hub `docker.io/olkowa/agent-pattern-mcp:1.2.0` (public, no pull secret).
+- Image: Docker Hub `docker.io/olkowa/agent-pattern-mcp:1.2.1` (public, no pull secret).
 - Shared TEI services from the [`pattern-tei-infra` chart](https://github.com/olk/pattern-tei-infra/tree/main/helm) in namespace `ai`: `pattern-tei-embed:8080` and `pattern-tei-rerank:8080`.
 - Generator LLM: **DeepSeek V4.1 Flash** through the OpenCode Go OpenAI-compatible gateway (`https://opencode.ai/inference/go/v1`).
 - Exposure: `ClusterIP` Service only (no Ingress, NodePort or LoadBalancer).
@@ -24,7 +24,7 @@ Deploys the **agent-pattern-mcp** MCP server (streamable HTTP transport) into na
 
 - The `pattern-tei-infra` chart installed in namespace `ai` with both Deployments Ready (its GPU cold start can take up to ~270 s for the embedder and ~210 s for the reranker). The MCP server performs an embedding probe at startup warmup and exits if `pattern-tei-embed` is unreachable; it calls `pattern-tei-rerank` on every retrieval. If the TEI Services are missing or have no ready endpoints, the pod exits and is restarted until they answer.
 - An OpenCode Go API key in the shell variable `OPENCODE_API_KEY` (never commit it or pass it to Helm).
-- Network access to Docker Hub to pull `docker.io/olkowa/agent-pattern-mcp:1.2.0`, and from the pod to `opencode.ai` for the LLM calls.
+- Network access to Docker Hub to pull `docker.io/olkowa/agent-pattern-mcp:1.2.1`, and from the pod to `opencode.ai` for the LLM calls.
 
 The chart must be installed into namespace `ai`; template guards reject any other namespace, any `service.type` other than `ClusterIP`, an invalid `service.sessionAffinity`, a `replicaCount` below 1, a relative `app.embeddingCache`, and an empty `opencodeApiKey.name`, `llm.baseUrl` or `llm.model`.
 
@@ -116,7 +116,7 @@ All defaults are in [`values.yaml`](./values.yaml). The image bakes `config/conf
 | `namespace` | `ai` | Required install namespace; the render fails for any other namespace. |
 | `fullnameOverride` | `agent-pattern-mcp` | Fixed Deployment/Service/ConfigMap base name and in-cluster DNS. |
 | `image.repository` | `docker.io/olkowa/agent-pattern-mcp` | Docker Hub repository. |
-| `image.tag` | `1.2.0` | Published Docker Hub tag. |
+| `image.tag` | `1.2.1` | Published Docker Hub tag. |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy. |
 | `replicaCount` | `1` | Pods. Keep `1`: MCP sessions and the SQLite job store are pod-local. |
 | `containerPort` | `8050` | Container port (`PORT`); must match the image's serving port. |

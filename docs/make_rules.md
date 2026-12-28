@@ -218,12 +218,12 @@ polling, the production-safe pattern for long requests.
 
 Images: the MCP server (`agent-pattern-mcp`) plus the TEI sidecars — the CUDA
 `-gpu` pair (`agent-pattern-tei-embed-gpu`, `agent-pattern-tei-rerank-gpu`,
-sm_61 minimum) and the local-only `-cpu` pair
+sm_61 minimum) and the `-cpu` pair
 (`agent-pattern-tei-embed-cpu`, `agent-pattern-tei-rerank-cpu`). The lane is
 part of the image NAME, never the tag. Version tag is derived from
 `pyproject.toml`. Registries: Docker Hub (`olkowa/*`) and GHCR
-(`ghcr.io/olk/*`); the TEI pair publishes under the shared
-`olkowa/pattern-tei-*-gpu` names used by every pattern server.
+(`ghcr.io/olk/*`). Both TEI pairs are published from the shared
+`pattern-tei-infra` repo as `pattern-tei-*`.
 
 ### `docker-build`
 Builds the MCP server image (production target), tagged with the project
@@ -251,20 +251,19 @@ Aggregator: `docker-build` + `docker-build-tei` + `docker-build-tei-cpu`.
 Docker Hub + GHCR (version + latest tags), creates annotated git tag
 `v<version>` if absent, and pushes the tag.
 
-### `docker-publish-tei`
-`docker-build-tei`, then pushes the GPU TEI pair to both registries. The
-`-cpu` pair is never published.
-
 ### `docker-publish-all`
-Aggregator: `docker-publish` + `docker-publish-tei`. Re-running after a
+Alias of `docker-publish` (the only registry push this repo owns — the TEI
+sidecar tags ship from the shared `pattern-tei-infra` repo). Re-running after a
 failed push is safe — already-uploaded layers are cache hits.
 
-### `docker-up` / `docker-up-cpu` / `docker-down`
-Start the dev stack on the GPU pair (`up -d --build`; the compose file has no
-`build:` sections, so images come from the repo's `docker-build*` targets and
-`--build` is a no-op) — needs an NVIDIA GPU (CDI reservation) — / start on
-the CPU pair (merges `docker/docker-compose.cpu.yml`, no GPU needed) / stop
-the compose stack (`docker/docker-compose.yml`); serves on :8821.
+### `docker-up` / `docker-up-gpu` / `docker-up-cpu` / `docker-down`
+Start (`up -d --build`; the compose file has no `build:` sections, so `--build`
+is a no-op) / stop the compose stack (`docker/docker-compose.yml`); serves on
+:8821. `docker-up` is an alias of `docker-up-gpu` (needs an NVIDIA GPU, CDI
+reservation); `docker-up-cpu` merges `docker/docker-compose.cpu.yml` for
+GPU-less hosts. Images and the LLM key come from `docker/.env` (template:
+`docker/.env.example`, published images); without it, Compose uses the images
+the `docker-build*` targets produce.
 
 ### `docker-logs` / `docker-logs-follow`
 One-time / following logs of the MCP server service.
@@ -308,8 +307,8 @@ make test-unit                  # every commit
 make test-oracles               # pre-push
 make test-mutations             # occasionally / before risky merges (slow)
 make verify-fizz                # after control-flow changes (needs fizz)
-make docker-build-all           # before first docker-up or after dep changes
-make docker-up                  # serve on :8821 (GPU lane; docker-up-cpu without a GPU)
+make docker-build-all           # after code or dep changes (images; else docker/.env)
+make docker-up-gpu              # serve on :8821 (docker-up-cpu without a GPU)
 make docker-logs-follow         # tail logs
 make docker-down                # stop
 make clean                      # clear caches

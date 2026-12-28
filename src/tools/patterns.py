@@ -110,7 +110,6 @@ class ListAgentPatternsTool:
             str | None,
             Field(description="Optional domain filter. Matches against pattern.suitable_domains."),
         ] = None,
-        _ctx: Any = None,
     ) -> list[dict[str, str]]:
         """
         List agent patterns, optionally filtered by category and/or domain.
@@ -118,7 +117,6 @@ class ListAgentPatternsTool:
         Args:
             category: Optional category filter (e.g. 'multi_agent').
             domain: Optional domain filter (e.g. 'rag-applications').
-            ctx: FastMCP context (unused; present for protocol conformance).
 
         Returns:
             List of minimal pattern descriptors: [{name, description}, ...].
@@ -180,14 +178,12 @@ class GetAgentPatternTool:
     async def get_agent_pattern(
         self,
         name: Annotated[PatternName, Field(description="Pattern name, e.g. 'react', 'supervisor-worker', 'self-rag'")],
-        _ctx: Any = None,
     ) -> dict[str, Any]:
         """
         Retrieve the full JSON of an agent pattern by name.
 
         Args:
             name: Pattern name to look up.
-            ctx: FastMCP context (unused; present for protocol conformance).
 
         Returns:
             The full pattern dict.

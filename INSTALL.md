@@ -19,12 +19,12 @@ lowercase — the form used in every pull/tag/env line below).
 ## -1. Fresh-host checkout (skip if this file already exists)
 
 On a server with no prior state, clone first (pinned tag), then work from the
-checkout. `v1.2.0` matches `pyproject.toml`; for the newest release run
+checkout. `v1.2.1` matches `pyproject.toml`; for the newest release run
 `git ls-remote --tags https://github.com/olk/agent-pattern-mcp` and substitute
 the highest `vX.Y.Z`.
 
 ```bash
-git clone --branch v1.2.0 https://github.com/olk/agent-pattern-mcp
+git clone --branch v1.2.1 https://github.com/olk/agent-pattern-mcp
 cd agent-pattern-mcp
 git rev-parse HEAD                          # prints the pinned commit SHA
 test -f INSTALL.md && test -f docker/docker-compose.yml && echo "repo checkout: OK"
@@ -35,13 +35,14 @@ test -f INSTALL.md && test -f docker/docker-compose.yml && echo "repo checkout: 
 | Component | Image (Docker Hub — public registry) | Role |
 |---|---|---|
 | MCP server | `olkowa/agent-pattern-mcp` | Tool server, streamable-http on container port 8050 |
-| TEI embedder | `olkowa/pattern-tei-embed-gpu` | Qwen3-Embedding-0.6B sidecar; required for retrieval (CUDA, sm_61 minimum) |
-| TEI reranker | `olkowa/pattern-tei-rerank-gpu` | Reranker sidecar (`gte-reranker-modernbert-base`); required for retrieval (CUDA, sm_61 minimum) |
+| TEI embedder (GPU lane) | `olkowa/pattern-tei-embed-gpu` | Qwen3-Embedding-0.6B sidecar; required for retrieval (CUDA, sm_61 minimum) |
+| TEI reranker (GPU lane) | `olkowa/pattern-tei-rerank-gpu` | Reranker sidecar (`gte-reranker-modernbert-base`); required for retrieval (CUDA, sm_61 minimum) |
+| TEI embedder (CPU lane) | `olkowa/pattern-tei-embed-cpu` | Same model, no GPU needed |
+| TEI reranker (CPU lane) | `olkowa/pattern-tei-rerank-cpu` | Same model, no GPU needed |
 
 Tags: `latest` plus a pinned release tag per image — the same version tag for
-all three (`make docker-publish-all` pushes the `-gpu` TEI pair with the MCP
-version). Only `-gpu` is published; the `-cpu` pair is a local build (`make
-docker-build-tei-cpu`). `-gpu` needs an NVIDIA GPU with sm_61 minimum (sm_60
+all of them. Which TEI pair is pulled depends on the lane (`LANE`, §0). `-gpu`
+needs an NVIDIA GPU with sm_61 minimum (sm_60
 and below unsupported; sm_61 is the only hardware tested). GHCR mirrors of
 these images are not anonymously pullable — use Docker Hub. Images are
 **linux/amd64 only**; on arm64 hosts build locally instead: `make docker-build-all`
@@ -79,15 +80,15 @@ echo "compose version: OK ($COMPOSE_V)"
 # command here can grant membership mid-session; abort and fix it first.
 id -nG | tr ' ' '\n' | grep -qx docker && echo "docker group: OK"
 
-# GPU lane (default `-gpu` TEI pair, CDI reservation, sm_61 minimum; sm_60 and
-# below unsupported) vs CPU lane (local-build `-cpu` pair). Exactly one holds:
-# - nvidia-smi succeeds → GPU lane (A1/A2/B0/B1 as written).
-# - nvidia-smi missing/fails → CPU lane (Path A CPU note after A6, Path B CPU
-#   notes after B0 and B2); no NVIDIA driver / container-toolkit needed.
-if nvidia-smi -L; then echo "lane: GPU"; else echo "lane: CPU (use the CPU-lane notes)"; fi
+# GPU lane (`-gpu` TEI pair, CDI reservation, sm_61 minimum; sm_60 and below
+# unsupported) vs CPU lane (`-cpu` pair; no NVIDIA driver or container toolkit
+# needed). A1, A3, A4 and B0 read LANE; in a new shell, export it again.
+if nvidia-smi -L; then export LANE=gpu; else export LANE=cpu; fi
+echo "LANE=$LANE"
 
 # Disk: ≥ 18 GB free on the Docker data-root filesystem
-# (MCP ≈ 0.3 GB, TEI GPU pair ≈ 14 GB; `make docker-build-all` needs ~30 GB).
+# (MCP ≈ 0.8 GB, TEI pair ≈ 14 GB on the GPU lane and ≈ 3.3 GB on the CPU lane;
+# `make docker-build-all` needs ~30 GB).
 DOCKER_ROOT=/var/lib/docker; [ -d "$DOCKER_ROOT" ] || DOCKER_ROOT=/
 FREE_GB=$(df --output=avail -BG "$DOCKER_ROOT" | tail -1 | tr -dc '0-9')
 [ "$FREE_GB" -ge 18 ] && echo "disk: ${FREE_GB}G free on $DOCKER_ROOT: OK"
@@ -135,22 +136,21 @@ resolve_tag() { # $1 = Hub repo → prints the tag that pulled
   else echo "tag ${VERSION} missing for $1 — using latest" >&2
     docker pull "$1:latest" >/dev/null; echo "latest"; fi
 }
+: "${LANE:?export LANE=gpu or LANE=cpu (§0)}"
 MCP_TAG=$(resolve_tag olkowa/agent-pattern-mcp)
-TEI_TAG=$(resolve_tag olkowa/pattern-tei-embed-gpu)
-RERANK_TAG=$(resolve_tag olkowa/pattern-tei-rerank-gpu)
+TEI_TAG=$(resolve_tag "olkowa/pattern-tei-embed-${LANE}")
+RERANK_TAG=$(resolve_tag "olkowa/pattern-tei-rerank-${LANE}")
 echo "tags: MCP=$MCP_TAG TEI=$TEI_TAG RERANK=$RERANK_TAG"
 docker image inspect "olkowa/agent-pattern-mcp:${MCP_TAG}" >/dev/null || { echo "ERROR: MCP pull failed"; exit 1; }
-docker image inspect "olkowa/pattern-tei-embed-gpu:${TEI_TAG}" >/dev/null || { echo "ERROR: TEI embed pull failed"; exit 1; }
-docker image inspect "olkowa/pattern-tei-rerank-gpu:${RERANK_TAG}" >/dev/null || { echo "ERROR: TEI rerank pull failed"; exit 1; }
+docker image inspect "olkowa/pattern-tei-embed-${LANE}:${TEI_TAG}" >/dev/null || { echo "ERROR: TEI embed pull failed"; exit 1; }
+docker image inspect "olkowa/pattern-tei-rerank-${LANE}:${RERANK_TAG}" >/dev/null || { echo "ERROR: TEI rerank pull failed"; exit 1; }
 echo "images: OK"
 # No published release at all (even :latest 404s — confirm at
 # https://hub.docker.com/r/olkowa/agent-pattern-mcp/tags)? Build locally
 # instead (~30 GB disk, ~15 GB first download, tens of minutes):
 #   make docker-build-all   # server + GPU pair + CPU pair, all :latest
-# then set MCP_TAG=TEI_TAG=RERANK_TAG=latest and use the local build names
-# in A2: MCP_IMAGE=agent-pattern-mcp:latest,
-# TEI_IMAGE=agent-pattern-tei-embed-gpu:latest,
-# TEI_RERANK_IMAGE=agent-pattern-tei-rerank-gpu:latest.
+# then leave the image lines out of docker/.env in A2: the compose files
+# default to the local build names.
 
 # A2. Write the env file next to the compose file (compose interpolation
 #     source; docker/.env is gitignored). Refuses placeholder keys; backs up
@@ -162,6 +162,8 @@ cat > docker/.env <<EOF
 MCP_IMAGE=olkowa/agent-pattern-mcp:${MCP_TAG}
 TEI_IMAGE=olkowa/pattern-tei-embed-gpu:${TEI_TAG}
 TEI_RERANK_IMAGE=olkowa/pattern-tei-rerank-gpu:${RERANK_TAG}
+TEI_IMAGE_CPU=olkowa/pattern-tei-embed-cpu:${TEI_TAG}
+TEI_RERANK_IMAGE_CPU=olkowa/pattern-tei-rerank-cpu:${RERANK_TAG}
 MINIMAXAI_API_KEY=${MINIMAXAI_API_KEY}
 EOF
 chmod 600 docker/.env
@@ -169,14 +171,17 @@ grep -E '^(MCP|TEI|TEI_RERANK)_IMAGE=' docker/.env
 ! grep -q 'sk-REPLACE-ME' docker/.env && echo "env file: OK (600, real key)"
 
 # A3. Sanity check: interpolation resolved all three images (no empty refs).
-IMAGES=$(docker compose --env-file docker/.env -f docker/docker-compose.yml config | grep 'image:')
+#     CPU lane: the overlay is the SECOND -f flag (order matters — it swaps in
+#     the -cpu pair and drops the GPU reservation).
+CPU_F=""; if [ "${LANE:?export LANE=gpu or LANE=cpu (§0)}" = cpu ]; then CPU_F="-f docker/docker-compose.cpu.yml"; fi
+IMAGES=$(docker compose --env-file docker/.env -f docker/docker-compose.yml $CPU_F config | grep 'image:')
 echo "$IMAGES"
 [ "$(printf '%s\n' "$IMAGES" | grep -c 'image:')" -eq 3 ] || { echo "ERROR: expected 3 image lines"; exit 1; }
 printf '%s\n' "$IMAGES" | grep -q 'image: *$' && { echo "ERROR: unresolved image interpolation"; exit 1; }
 echo "interpolation: OK (3 images resolved)"
 
 # A4. Start. TEI sidecars cold-start model weights; first start takes ~2 min.
-docker compose --env-file docker/.env -f docker/docker-compose.yml up -d
+docker compose --env-file docker/.env -f docker/docker-compose.yml $CPU_F up -d
 docker ps --format '{{.Names}} {{.Status}}' | grep -E 'agent-pattern-(mcp|tei)-dev' || { echo "ERROR: stack containers missing"; exit 1; }
 
 # A5. Wait until all three report "healthy" (TEI cold start up to ~2 min;
@@ -192,25 +197,10 @@ timeout 120 bash -c 'until [ "$(curl -s -o /dev/null -w "%{http_code}" -X POST "
   || { echo "probe TIMEOUT"; docker logs --tail=30 agent-pattern-mcp-dev; exit 1; }
 ```
 
-CPU-only hosts (lane selected in §0): build the `-cpu` pair once, then run
-A3/A4/`down` with the CPU overlay as the SECOND `-f` flag (order matters —
-the overlay's `deploy: !reset {}` drops the GPU reservation). The overlay
-reads `TEI_IMAGE_CPU`/`TEI_RERANK_IMAGE_CPU` (defaults: local `-cpu:latest`)
-and ignores the `-gpu` `TEI_IMAGE`/`TEI_RERANK_IMAGE` values from A2.
-
-```bash
-make docker-build-tei-cpu
-docker image inspect agent-pattern-tei-embed-cpu:latest >/dev/null || { echo "ERROR: cpu embed build missing"; exit 1; }
-docker image inspect agent-pattern-tei-rerank-cpu:latest >/dev/null || { echo "ERROR: cpu rerank build missing"; exit 1; }
-echo "cpu images: OK"
-# Then use this -f pair for A3, A4, and down:
-#   docker compose --env-file docker/.env -f docker/docker-compose.yml -f docker/docker-compose.cpu.yml <config|up -d|down>
-# `make docker-up-cpu` from the repo root is equivalent to the `up -d` form
-# (same -f pair plus a no-op --build; docker/.env auto-loads).
-```
-
-Same models, shared embedding-index snapshot: switching lanes never forces a
-re-embed. A5/A6 are unchanged (same container names and port).
+The overlay reads `TEI_IMAGE_CPU`/`TEI_RERANK_IMAGE_CPU` and ignores the
+`-gpu` values from A2. Same models, shared embedding-index snapshot: switching
+lanes never forces a re-embed. `make docker-up-cpu` / `make docker-up` from the
+repo root are equivalent to A4 (docker/.env auto-loads).
 
 Installed endpoint: `http://localhost:8821/mcp` (streamable-http).
 
@@ -239,7 +229,7 @@ Layout on the host:
 
 | Path | Content |
 |---|---|
-| `/etc/pattern-tei-infra/` | TEI compose (from the `pattern-tei-infra` repo) |
+| `/etc/pattern-tei-infra/` | TEI compose + CPU overlay (from the `pattern-tei-infra` repo) and `.env` (lane + image names, written by B0.4) |
 | `/etc/systemd/system/pattern-tei-infra.service` | TEI stack unit |
 | `/etc/agent-pattern-mcp/` | MCP compose + `.env` |
 | `/etc/agent-pattern-mcp/config/config.json` | MCP configuration |
@@ -284,15 +274,14 @@ resolve_tag() { # $1 = Hub repo → prints the tag that pulled
   else echo "tag ${VERSION} missing for $1 — using latest" >&2
     docker pull "$1:latest" >/dev/null; echo "latest"; fi
 }
-TEI_TAG=$(resolve_tag olkowa/pattern-tei-embed-gpu)
-RERANK_TAG=$(resolve_tag olkowa/pattern-tei-rerank-gpu)
+: "${LANE:?export LANE=gpu or LANE=cpu (§0)}"
+TEI_TAG=$(resolve_tag "olkowa/pattern-tei-embed-${LANE}")
+RERANK_TAG=$(resolve_tag "olkowa/pattern-tei-rerank-${LANE}")
 echo "tags: TEI=$TEI_TAG RERANK=$RERANK_TAG"
 
-# B0.2 — retag onto the local names the infra compose expects, then verify.
-docker tag "olkowa/pattern-tei-embed-gpu:${TEI_TAG}" pattern-tei-embed:latest
-docker tag "olkowa/pattern-tei-rerank-gpu:${RERANK_TAG}" pattern-tei-rerank:latest
-docker image inspect pattern-tei-embed:latest >/dev/null || { echo "ERROR: embed image missing after pull+retag"; exit 1; }
-docker image inspect pattern-tei-rerank:latest >/dev/null || { echo "ERROR: rerank image missing after pull+retag"; exit 1; }
+# B0.2 — verify the pulls. No retagging: B0.4 names the images in the stack's .env.
+docker image inspect "olkowa/pattern-tei-embed-${LANE}:${TEI_TAG}" >/dev/null || { echo "ERROR: embed image missing after pull"; exit 1; }
+docker image inspect "olkowa/pattern-tei-rerank-${LANE}:${RERANK_TAG}" >/dev/null || { echo "ERROR: rerank image missing after pull"; exit 1; }
 echo "infra images: OK"
 
 # B0.3 — fetch the infra repo (idempotent: wipes any stale /tmp clone first).
@@ -313,7 +302,15 @@ SERVICE_USER="${SUDO_USER:-$USER}"; test -n "$SERVICE_USER" || { echo "ERROR: ca
 id -nG "$SERVICE_USER" | tr ' ' '\n' | grep -qx docker || { echo "ERROR: $SERVICE_USER not in docker group"; exit 1; }
 sudo install -d /etc/pattern-tei-infra
 [ -f /etc/pattern-tei-infra/docker-compose.yml ] && sudo cp -a /etc/pattern-tei-infra/docker-compose.yml "/etc/pattern-tei-infra/docker-compose.yml.bak-$(date +%Y%m%d-%H%M%S)" && echo "backed up infra compose"
-sudo install -m 644 /tmp/pattern-tei-infra/docker-compose.yml /etc/pattern-tei-infra/
+sudo install -m 644 /tmp/pattern-tei-infra/docker-compose.yml /tmp/pattern-tei-infra/docker-compose.cpu.yml /etc/pattern-tei-infra/
+# Lane + image names: the infra compose reads TEI_IMAGE / TEI_RERANK_IMAGE, with the
+# CPU overlay TEI_IMAGE_CPU / TEI_RERANK_IMAGE_CPU, from this file.
+if [ "$LANE" = gpu ]; then
+  printf 'TEI_IMAGE=olkowa/pattern-tei-embed-gpu:%s\nTEI_RERANK_IMAGE=olkowa/pattern-tei-rerank-gpu:%s\n' "$TEI_TAG" "$RERANK_TAG"
+else
+  printf 'COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml\nTEI_IMAGE_CPU=olkowa/pattern-tei-embed-cpu:%s\nTEI_RERANK_IMAGE_CPU=olkowa/pattern-tei-rerank-cpu:%s\n' "$TEI_TAG" "$RERANK_TAG"
+fi | sudo tee /etc/pattern-tei-infra/.env > /dev/null
+(cd /etc/pattern-tei-infra && docker compose config --images)   # must print the two images pulled in B0.1
 sed "s/^User=graemer$/User=${SERVICE_USER}/" /tmp/pattern-tei-infra/pattern-tei-infra.service \
   | sudo tee /etc/systemd/system/pattern-tei-infra.service > /dev/null
 sudo chmod 644 /etc/systemd/system/pattern-tei-infra.service
@@ -334,24 +331,10 @@ Note: this stack is shared with the sibling `architecture-pattern-mcp`,
 above is the detector — if it printed "skipping rest of B0", another server
 already installed it.
 
-CPU-only infra host: run the `-cpu` TEI pair instead — replace B0.1/B0.2 with
-this (no Hub pulls), then continue at B0.3:
+Both lanes serve the same models and share the embedding-index snapshot:
+switching lanes never forces a re-embed. On the CPU lane, also run §B2-CPU.
 
-```bash
-make docker-build-tei-cpu
-docker image inspect agent-pattern-tei-embed-cpu:latest >/dev/null || { echo "ERROR: cpu embed build missing"; exit 1; }
-docker image inspect agent-pattern-tei-rerank-cpu:latest >/dev/null || { echo "ERROR: cpu rerank build missing"; exit 1; }
-docker tag agent-pattern-tei-embed-cpu:latest pattern-tei-embed:latest
-docker tag agent-pattern-tei-rerank-cpu:latest pattern-tei-rerank:latest
-echo "infra images (CPU): OK"
-# Then B0.3–B0.5 as written (or `sudo systemctl restart pattern-tei-infra`
-# when the unit is already installed), plus the MCP-side overlay in §B2-CPU.
-```
-
-Same models, shared embedding-index snapshot: switching lanes never forces a
-re-embed.
-
-### B1 — MCP image under the local name the unit checks
+### B1 — MCP image under the local name the compose file uses
 
 ```bash
 VERSION=$(grep -m 1 '^version' pyproject.toml | sed -E 's/.*"([^"]+)".*/\1/')
@@ -362,9 +345,6 @@ docker tag "olkowa/agent-pattern-mcp:${MCP_TAG}" agent-pattern-mcp:latest
 docker image inspect agent-pattern-mcp:latest >/dev/null || { echo "ERROR: MCP image missing after pull+retag"; exit 1; }
 echo "MCP image agent-pattern-mcp:latest (tag $MCP_TAG): OK"
 ```
-
-(`agent-pattern-mcp.service` runs `ExecStartPre=docker image inspect
-agent-pattern-mcp:latest` — the retag is what makes that pass.)
 
 ### B2 — configuration files under `/etc/agent-pattern-mcp/`
 
@@ -393,6 +373,7 @@ if [ -n "${MINIMAXAI_API_KEY:-}" ]; then
   CPU_LINE="$(grep '^COMPOSE_FILE=' /etc/agent-pattern-mcp/.env 2>/dev/null || true)"
   sudo tee /etc/agent-pattern-mcp/.env > /dev/null <<EOF
 MINIMAXAI_API_KEY=${MINIMAXAI_API_KEY}
+MCP_HOST_PORT=8811
 COMPOSE_PROJECT_NAME=agpmcp-systemd
 EOF
   [ -n "$CPU_LINE" ] && echo "$CPU_LINE" | sudo tee -a /etc/agent-pattern-mcp/.env > /dev/null && echo "preserved $CPU_LINE"
@@ -439,8 +420,8 @@ grep -qx 'COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml' /etc/agent-pat
 #   sudo systemctl reload agent-pattern-mcp
 ```
 
-Switch back by deleting the `COMPOSE_FILE` line, retagging the `-gpu` images
-onto `pattern-tei-*:latest`, and reloading both units. An explicit
+Switch back by deleting the `COMPOSE_FILE` line, re-running B0.1–B0.4 with
+`LANE=gpu`, and reloading both units. An explicit
 `EMBED_CLIENT_BATCH_SIZE` in `.env` overrides the overlay default in both
 lanes — lower it when switching lanes.
 
@@ -527,7 +508,8 @@ Both compose files set the MiniMax generator env block. The image reads these
 
 Non-interactive swap to another LiteLLM provider (OpenAI shown; keep
 `TEMPERATURE/TOP_P/TOP_K` unless retuning). The script aborts when any of the
-four lines is not found (template drift) instead of half-editing:
+four lines is not found (template drift) instead of half-editing. Replace
+`MODEL-NAME` first; the model must be able to answer with JSON in a given structure:
 
 ```bash
 FILE=docker/docker-compose.yml
@@ -539,7 +521,7 @@ import sys
 path = sys.argv[1]
 new = {
     "GENERATOR_PROVIDER": "openai",
-    "GENERATOR_MODEL": "openai/gpt-4o-mini",  # LiteLLM syntax: provider/model
+    "GENERATOR_MODEL": "openai/MODEL-NAME",  # LiteLLM syntax: provider/model
     "GENERATOR_BASE_URL": "https://api.openai.com/v1",
     "GENERATOR_API_KEY": "${OPENAI_API_KEY}",
 }
@@ -581,7 +563,7 @@ shows what changed).
 |---|---|
 | `GET /health` returns 404 | Expected — FastMCP streamable-http exposes no GET /health. Probe `POST /mcp` (A6/B4). |
 | `/var/cache/agent-pattern-mcp` missing on the host although the log shows a cache hit | Expected — the logged path is the *in-container* view of the named volume. Host data lives at `docker volume inspect --format '{{.Mountpoint}}' agent-pattern-mcp-dev-embedding-index` (Path A) or `agent-pattern-mcp-systemd-embedding-index` (Path B) — fixed `name:` fields, immune to `COMPOSE_PROJECT_NAME`/`-p` renames; list it without sudo via `docker exec <container> ls /var/cache/agent-pattern-mcp/embedding-index`. Verify the mount with `docker inspect -f '{{json .Mounts}}' <container>`. |
-| `docker image inspect agent-pattern-mcp:latest` failed (unit start) | B1 retag step missed or used a different tag. |
+| `pull access denied for agent-pattern-mcp` (unit start) | B1 retag step missed or used a different tag. |
 | `network pattern-tei-shared not found` | TEI infra not running: `sudo systemctl start pattern-tei-infra.service`. |
 | MCP container unhealthy; logs show TEI connection errors | TEI still cold-starting (start_period 120 s) — the A5/B0.5/B4 loops already retry past this; if they timed out, verify B0. |
 | Container healthy but tool calls fail with 401/502 | Generator API key wrong/missing in the env file, placeholder left in place, or provider env block mismatched — see generator section. |
@@ -620,7 +602,7 @@ rm docker/.env   # uninstall deletes the key file (day-to-day stop keeps it)
 
 # Optional full cleanup (both paths) — explicit data loss, run only if meant:
 # docker volume rm agent-pattern-mcp-dev-embedding-index agent-pattern-mcp-systemd-embedding-index
-# docker image rm agent-pattern-mcp:latest pattern-tei-embed:latest pattern-tei-rerank:latest
+# docker image rm agent-pattern-mcp:latest $(docker images -q 'olkowa/pattern-tei-*')
 # rm -rf /tmp/pattern-tei-infra
 ```
 

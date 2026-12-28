@@ -1,140 +1,71 @@
 # systemd integration
 
-This directory contains the systemd unit that starts the
-**agent-pattern-mcp** Docker Compose stack on boot.
-
-## File layout
-
-This directory ships **two compose files** with different purposes:
+This directory ships the files that run **agent-pattern-mcp** as a systemd-managed
+Docker Compose stack that starts on boot.
 
 | File | Purpose |
 |---|---|
-| `docker/docker-compose.yml` (repo root) | **Development**. Prebuilt local images (no `build:` sections), mounts the repo's `config/`, designed for `make docker-up` / `make docker-down`. |
-| `systemd/docker-compose.yml` (this dir) | **Production / systemd**. No `build:` (images must be pre-built), uses absolute paths, designed for `systemctl enable`. |
-| `systemd/docker-compose.cpu.yml` (this dir) | CPU lane overlay: `EMBEDDER_BATCH_SIZE=4` for the CPU TEI pair; enabled via `COMPOSE_FILE` in `.env` (see "CPU lane"). |
+| `agent-pattern-mcp.service` | systemd unit template (installed to `/etc/systemd/system/`; `User=graemer` is replaced with the installing user) |
+| `docker-compose.yml` | **Production / systemd**: no `build:`, absolute paths, TEI reached over the shared `pattern-tei-shared` network (installed to `/etc/agent-pattern-mcp/`) |
+| `docker-compose.cpu.yml` | CPU lane overlay (`EMBEDDER_BATCH_SIZE=4`), selected by `COMPOSE_FILE` in the installed `.env` |
 
-Both describe the **MCP server** but differ in TEI handling: the systemd
-stack reaches TEI via the shared `pattern-tei-shared` external network (sidecars
-owned by `pattern-tei-infra`), while the dev stack runs its own TEI sidecars
-with unique container names. Don't edit one expecting the other to pick up
-the change.
+The dev stack (`docker/docker-compose.yml`) runs its own TEI sidecars on port 8821; the
+systemd stack uses port 8811 (`MCP_HOST_PORT` in its `.env`) and the shared TEI infra. Don't
+edit one expecting the other to pick up the change.
 
-## Prerequisites
+## Install
 
-- systemd-based Linux host (Arch, Debian, Ubuntu, Fedora, …).
-- Docker Engine with the Compose plugin (`docker compose version`).
-- `graemer` is in the `docker` group.
-- Network access at boot.
-- **All images pre-built locally** (see Step 0 below).
-- **Shared TEI infra stack installed and enabled** — see
-  [`pattern-tei-infra/README.md`](https://github.com/olk/pattern-tei-infra/README.md).
-  The systemd MCP stack joins the `pattern-tei-shared` external network to reach
-  the embedder/reranker; `pattern-tei-infra.service` must be active first.
+**Follow [INSTALL.md — Path B](../INSTALL.md#path-b--systemd-stack-persistent-sudo-required).**
+It is the only install procedure: B0 shared TEI infra → B1 MCP image pull + retag → B2 files
+and `.env` under `/etc/agent-pattern-mcp/` → B3 unit install → B4 verification. This document
+explains the result and covers day-2 operations.
 
-## Step 0 — Pre-flight: build or pull the images
+## File layout on the host
 
-The systemd service runs `docker compose up -d` against **pre-built images**.
-The unit has `ExecStartPre` checks that fail loudly if the MCP image is missing,
-so you must either build or pull it first. TEI images are managed by the
-`pattern-tei-infra` stack — build them from either repo:
+| Path | Content |
+|---|---|
+| `/etc/agent-pattern-mcp/docker-compose.yml` | production compose (copy of `systemd/docker-compose.yml`) |
+| `/etc/agent-pattern-mcp/docker-compose.cpu.yml` | CPU overlay (CPU-only infra host only, INSTALL.md B2-CPU) |
+| `/etc/agent-pattern-mcp/config/config.json` | MCP configuration (copy of the repo's `config/config.json`) |
+| `/etc/agent-pattern-mcp/.env` | `MINIMAXAI_API_KEY`, `MCP_HOST_PORT=8811`, `COMPOSE_PROJECT_NAME=agpmcp-systemd`, on CPU-only hosts `COMPOSE_FILE=...` — `root:docker 640` |
+| `/etc/systemd/system/agent-pattern-mcp.service` | the unit |
+| `/etc/pattern-tei-infra/` | shared TEI compose + `.env` (lane, image names) — written by INSTALL.md B0 |
 
-**Option A — Build from source** *(requires ~30 GB disk, ~15 GB download on first run — the CUDA TEI pair dominates)*:
-```bash
-# From the repo root:
-make docker-build-all
-# Produces: agent-pattern-mcp:latest, agent-pattern-tei-embed-gpu:latest,
-#           agent-pattern-tei-rerank-gpu:latest (+ the -cpu pair)
-# TEI images are consumed by pattern-tei-infra, not this stack.
-```
-**Option B — Pull published images** *(skip the local build; retag to :latest so the
-`ExecStartPre` guard still passes)*:
-```bash
-VERSION=$(grep -m 1 '^version' pyproject.toml | sed -E 's/.*"([^"]+)".*/\1/')
-for image in olkowa/agent-pattern-mcp \
-            olkowa/pattern-tei-embed-gpu \
-            olkowa/pattern-tei-rerank-gpu; do
-    docker pull "${image}:${VERSION}"
-    docker tag "${image}:${VERSION}" "${image##*/}:latest"
-done
-# The infra compose expects pattern-tei-embed:latest / pattern-tei-rerank:latest:
-docker tag pattern-tei-embed-gpu:latest pattern-tei-embed:latest
-docker tag pattern-tei-rerank-gpu:latest pattern-tei-rerank:latest
-```
+The unit exports the variables in `.env` to `docker compose`. Keep comments there on lines of
+their own: systemd makes a comment after a value part of the value.
 
-If you re-pull the repo later, rerun the same build or pull+tag commands to refresh images.
+`640 root:docker`, not `600 root:root`: the service runs as a non-root member of the `docker`
+group, which must be able to read the file.
 
-## Step 1 — Coexist with the dev compose
+## Coexisting with the dev stack
 
-The systemd-managed project is given a distinct name (`agpmcp-systemd`, set via
-`COMPOSE_PROJECT_NAME` in the `.env` file — deliberately different from the
-sibling architecture-pattern-mcp stack's `apmcp-systemd`, since sharing a
-project label would make each `up -d --remove-orphans` delete the sibling
-container as an orphan). The dev compose uses unique TEI
-container names (`agent-pattern-tei*`) and a different host port (8821 vs
-8811). Both stacks can now run **concurrently** — no need to stop one before
-starting the other:
+The project name `agpmcp-systemd` differs from the dev stack and from the sibling
+architecture-pattern-mcp stack (`apmcp-systemd`): with a shared project label, each
+`up -d --remove-orphans` would delete the other container as an orphan. Container names and
+host ports differ too, so both stacks can run at the same time:
 
 ```bash
-make docker-up                          # dev on :8821 (GPU lane; docker-up-cpu without a GPU)
+make docker-up-cpu                      # dev on :8821 (or docker-up-gpu)
 sudo systemctl start agent-pattern-mcp  # prod on :8811
 ```
 
-## Step 2 — Install
+## Generator LLM
 
-```bash
-# 0. Install + enable shared TEI infra (once — see ~/Projekte/Python/tei-infra/)
-sudo install -m 644 ~/Projekte/Python/tei-infra/pattern-tei-infra.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now pattern-tei-infra.service
+The stack defaults to MiniMax. To use another LiteLLM provider, add these lines to
+`/etc/agent-pattern-mcp/.env` and reload the unit. The model must be able to answer with JSON in a given structure; names
+follow the [LiteLLM provider list](https://docs.litellm.ai/docs/providers).
 
-# 1. Create the deployment directory tree.
-sudo install -d /etc/agent-pattern-mcp/config
-
-# 2. Copy the production compose file.
-sudo install -m 644 systemd/docker-compose.yml /etc/agent-pattern-mcp/
-
-# 3. Copy the application config from your existing user config.
-sudo install -m 644 ~/.config/agent-pattern-mcp/config.json \
-                /etc/agent-pattern-mcp/config/
-
-# 4. Create the secret + project-name file (root:docker 640) and edit it.
-#     640 root:docker — not 600 root:root — so the systemd service
-#     running as User=graemer (a member of the `docker` group) can read this
-#     file when docker compose auto-loads it.  The `docker` group is
-#     effectively privileged; this is the standard trade-off for non-root
-#     systemd services that manage Docker containers.
-sudo install -o root -g docker -m 640 /dev/null /etc/agent-pattern-mcp/.env
-sudo $EDITOR /etc/agent-pattern-mcp/.env
-# File contents:
-#   MINIMAXAI_API_KEY=sk-...
-#   COMPOSE_PROJECT_NAME=agpmcp-systemd
-
-# 5. Install the unit file.
-sudo install -m 644 systemd/agent-pattern-mcp.service \
-                /etc/systemd/system/
-
-# 6. Reload systemd, enable, and start.
-sudo systemctl daemon-reload
-sudo systemctl enable --now agent-pattern-mcp.service
+```ini
+GENERATOR_PROVIDER=openai
+GENERATOR_MODEL=openai/MODEL-NAME
+GENERATOR_BASE_URL=https://api.openai.com/v1
+GENERATOR_API_KEY=sk-...
 ```
 
-The `.env` file lives **inside** `/etc/agent-pattern-mcp/` alongside the
-compose file, keeping the entire deployment self-contained.
+Compose files installed from release v1.2.0 or older don't read these variables; for them, use
+the script in [INSTALL.md — Switching the generator LLM](../INSTALL.md#switching-the-generator-llm).
 
-### Generator LLM configuration
-
-The generator LLM inside the container is accessed via the **LlamaIndex
-LiteLLM** integration and follows **LiteLLM's model syntax**:
-`<provider>/<model>` (e.g. `openai/gpt-4o-mini`). It is configured through
-`config/config.json` (step 3 above) or the `GENERATOR_PROVIDER`,
-`GENERATOR_MODEL`, `GENERATOR_BASE_URL`, and `GENERATOR_API_KEY` settings —
-the API key in the `.env` file (step 4) must match the provider you configure.
-For the full list of providers and model names see the
-[LiteLLM Providers documentation](https://docs.litellm.ai/docs/providers) and
-the main README's
-[Generator LLM section](../README.md#generator-llm-llamaindex-litellm).
-
-## Step 3 — Verify
+## Verify
 
 `systemctl status` reports `active (exited)` within seconds of boot, but the
 MCP container takes **up to ~40 s** to become healthy (`start_period: 40s`);
@@ -155,25 +86,12 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST "http://localhost:8811/mcp" \
 
 ## CPU lane
 
-When the `pattern-tei-infra` host has no NVIDIA GPU, run the CPU TEI pair there and this overlay here. Infra side (once):
+`LANE=cpu` in INSTALL.md (§0) sets up the shared TEI stack: `/etc/pattern-tei-infra/.env` holds
+`COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml` and `TEI_IMAGE_CPU` /
+`TEI_RERANK_IMAGE_CPU` (the published `-cpu` images). INSTALL.md B2-CPU adds the matching
+overlay here.
 
-```bash
-make docker-build-tei-cpu   # if the -cpu images are not local yet
-docker tag agent-pattern-tei-embed-cpu:latest pattern-tei-embed:latest
-docker tag agent-pattern-tei-rerank-cpu:latest pattern-tei-rerank:latest
-sudo systemctl restart pattern-tei-infra
-```
-
-This side:
-
-```bash
-sudo install -m 644 systemd/docker-compose.cpu.yml /etc/agent-pattern-mcp/
-# append to /etc/agent-pattern-mcp/.env (edit the line if one exists):
-#   COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml
-sudo systemctl reload agent-pattern-mcp
-```
-
-The overlay only lowers `EMBEDDER_BATCH_SIZE` to 4 (candle-on-CPU cap; the base default 8 assumes the GPU pair) — the server is CPU-only in both lanes, and the embedding-index snapshot is shared, so switching never re-embeds. An explicit `EMBED_CLIENT_BATCH_SIZE` in `.env` overrides the overlay default in both lanes. Switch back by deleting the `COMPOSE_FILE` line, retagging the `-gpu` images onto `pattern-tei-*:latest`, and reloading both units.
+The overlay only lowers `EMBEDDER_BATCH_SIZE` to 4 (candle-on-CPU cap; the base default 8 assumes the GPU pair) — the server is CPU-only in both lanes, and the embedding-index snapshot is shared, so switching never re-embeds. An explicit `EMBED_CLIENT_BATCH_SIZE` in `.env` overrides the overlay default in both lanes. To switch lanes later, edit these variables on both sides and run `sudo systemctl reload pattern-tei-infra agent-pattern-mcp`.
 
 ## Day-to-day commands
 
@@ -182,7 +100,7 @@ sudo systemctl start agent-pattern-mcp       # start
 sudo systemctl stop agent-pattern-mcp        # stop (compose down)
 sudo systemctl restart agent-pattern-mcp     # stop + start
 sudo systemctl reload agent-pattern-mcp      # recreate containers to pick up
-                                               # compose / env file edits
+                                               # image / compose / env file changes
 journalctl -u agent-pattern-mcp -n 200     # recent logs
 docker compose -p agpmcp-systemd -f /etc/agent-pattern-mcp/docker-compose.yml logs -f
 ```
@@ -191,13 +109,15 @@ docker compose -p agpmcp-systemd -f /etc/agent-pattern-mcp/docker-compose.yml lo
 and brings it back up. `reload` is lighter: it recreates changed containers in
 place and is the right tool after editing the compose file or the `.env` file.
 
-## Updating the stack (new code → new containers)
+## Updating the stack (new release → new container)
 
 ```bash
-# 1. Rebuild images in the repo.
-make docker-build-all
-
-# 2. Recreate containers without full stop/start.
+# Published release: re-run INSTALL.md B1 (pull + retag), then
+sudo systemctl reload agent-pattern-mcp
+# Local build from source:
+make docker-build
+sudo systemctl reload agent-pattern-mcp
+# Changed compose / config templates: re-run INSTALL.md B2, then
 sudo systemctl reload agent-pattern-mcp
 ```
 
@@ -211,19 +131,18 @@ in-run restarts, the unit only manages the stack's presence at boot.
 
 ## Uninstall
 
-```bash
-sudo systemctl disable --now agent-pattern-mcp.service
-sudo rm /etc/systemd/system/agent-pattern-mcp.service
-sudo systemctl daemon-reload
-sudo rm -rf /etc/agent-pattern-mcp
-```
+Follow [INSTALL.md — Uninstall](../INSTALL.md#uninstall). It also removes the shared TEI infra,
+but only when no other pattern server uses it.
 
 ## Troubleshooting
 
-- **`start request repeated too quickly`** / **`docker image inspect` failed** →
-  images aren't built locally. Run `make docker-build-all` from the repo.
+- **`pull access denied for agent-pattern-mcp`** → the image isn't there under its local
+  name. Re-run INSTALL.md B1, or build it with `make docker-build`.
+- **`start request repeated too quickly`** → an earlier start failed. Check
+  `journalctl -u agent-pattern-mcp -n 50`, fix the cause, then run
+  `systemctl reset-failed agent-pattern-mcp` and start again.
 - **`Failed to load environment file`** → `/etc/agent-pattern-mcp/.env`
-  is missing or unreadable. Recreate with `sudo install -m 600 …`.
+  is missing or unreadable. Recreate it with INSTALL.md B2 (`root:docker 640`).
 - **`active (exited)` but `docker compose ps` shows `Exit`/`Restarting`** → a
   container is crash-looping. Check `docker compose -p agpmcp-systemd logs <svc>`.
 - **`active (exited)` but no containers** → `docker compose up -d` failed;
@@ -232,10 +151,3 @@ sudo rm -rf /etc/agent-pattern-mcp
   `start_period` to elapse, or check TEI health with `docker compose ps`.
 - **`network pattern-tei-shared not found`** → the shared TEI infra stack isn't
   running. Start it first: `sudo systemctl start pattern-tei-infra`.
-
-## Files
-
-- `agent-pattern-mcp.service` — the systemd unit.
-- `docker-compose.yml` — production Compose (installed to `/etc/agent-pattern-mcp/`).
-- `docker-compose.cpu.yml` — CPU lane overlay (see "CPU lane").
-- `README.md` — this file.

@@ -16,9 +16,9 @@
 	docker-build-tei-embed-gpu docker-build-tei-embed-cpu \
 	docker-build-tei-rerank-gpu docker-build-tei-rerank-cpu \
 	docker-build-tei-cpu docker-build-all docker-publish docker-publish-all \
-	docker-up docker-up-cpu docker-down docker-logs docker-logs-follow \
+	docker-up docker-up-gpu docker-up-cpu docker-down docker-logs docker-logs-follow \
 	docker-rm clean benchmark-selfcheck benchmark-offline benchmark-live benchmark-analyze \
-	benchmark-e2e benchmark-draft benchmark-compare benchmark-sidecars-up
+	benchmark-e2e benchmark-draft benchmark-compare benchmark-sidecars-up benchmark-sidecars-up-cpu
 
 COMPOSE := docker compose -f docker/docker-compose.yml
 UV ?= uv
@@ -29,9 +29,10 @@ DOCKER_HUB_REPO := olkowa/agent-pattern-mcp
 GHCR_REPO       := ghcr.io/olk/agent-pattern-mcp
 
 # Local TEI image names: the lane is part of the NAME, never the tag. The -gpu
-# pair (CUDA) and the -cpu pair (candle) both carry :$(DOCKER_TAG) and :latest;
-# the compose files default to :latest. Only the GPU pair is published, under
-# the same $(DOCKER_TAG) as the server; the -cpu pair is a local build.
+# pair (CUDA) and the -cpu pair both carry :$(DOCKER_TAG) and :latest;
+# the compose files default to :latest. Both pairs are published as
+# olkowa/pattern-tei-*, under the same $(DOCKER_TAG) as the server, from the
+# shared pattern-tei-infra repo.
 TEI_EMBED_IMAGE      := agent-pattern-tei-embed-gpu
 TEI_RERANK_IMAGE     := agent-pattern-tei-rerank-gpu
 TEI_EMBED_IMAGE_CPU  := agent-pattern-tei-embed-cpu
@@ -332,10 +333,12 @@ docker-publish: docker-build ## Push MCP server image to Docker Hub + GHCR + git
 	mcp-publisher login github
 	mcp-publisher publish
 
-docker-publish-all: docker-publish ## Build and push the server + GPU TEI pair
+docker-publish-all: docker-publish ## Build and push the MCP server image (TEI tags ship from pattern-tei-infra)
 
-docker-up: ## Start the dev stack on the GPU pair (requires make docker-build-all once)
+docker-up-gpu: ## Start the dev stack on the GPU pair (images: docker/.env, or make docker-build-all)
 	$(COMPOSE) up -d --build
+
+docker-up: docker-up-gpu ## Start the dev stack (GPU lane; alias of docker-up-gpu)
 
 docker-up-cpu: ## Start the dev stack on the CPU pair (-cpu images, no GPU needed)
 	$(COMPOSE) -f docker/docker-compose.cpu.yml up -d --build
@@ -441,6 +444,9 @@ benchmark-compare: ## A/B compare two runs (A=<dir> B=<dir> [ALLOW_MISMATCH=1])
 
 benchmark-sidecars-up: ## Publish the TEI sidecars on loopback (additive compose override)
 	$(BENCH_COMPOSE) up -d pattern-tei-embed pattern-tei-rerank
+
+benchmark-sidecars-up-cpu: ## Publish the CPU TEI sidecars on loopback (no GPU needed)
+	$(BENCH_COMPOSE) -f docker/docker-compose.cpu.yml up -d pattern-tei-embed pattern-tei-rerank
 
 ##@ Maintenance
 clean: ## Remove caches and build artifacts

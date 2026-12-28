@@ -1,8 +1,8 @@
 # Default values for the agent-pattern-mcp Helm chart.
 #
-# Defaults mirror the production systemd Docker Compose stack of agent-pattern-mcp 1.2.0
+# Defaults mirror the production systemd Docker Compose stack of agent-pattern-mcp 1.2.1
 # (systemd/docker-compose.yml) and the published Docker Hub image
-# docker.io/olkowa/agent-pattern-mcp:1.2.0. Two deliberate differences: the generator is
+# docker.io/olkowa/agent-pattern-mcp:1.2.1. Two deliberate differences: the generator is
 # DeepSeek V4.1 Flash via the OpenCode Go gateway instead of MiniMax-M2.7 (llm.*), and the lean
 # wire schema, a workaround for MiniMax-M2.7, is off (retrieval.useLeanWireSchema).
 
@@ -21,11 +21,11 @@ imagePullSecrets: []
 
 # --- Docker Hub image ------------------------------------------------------------------------
 # Repository olkowa/agent-pattern-mcp (Makefile DOCKER_HUB_REPO; server.json identifier
-# docker.io/olkowa/agent-pattern-mcp:1.2.0).
+# docker.io/olkowa/agent-pattern-mcp:1.2.1).
 image:
   repository: docker.io/olkowa/agent-pattern-mcp
-  # Release tag published on Docker Hub (Dockerfile LABEL version, server.json version 1.2.0).
-  tag: "1.2.0"
+  # Release tag published on Docker Hub (Dockerfile LABEL version, server.json version 1.2.1).
+  tag: "1.2.1"
   pullPolicy: IfNotPresent
 
 # MCP streamable-http sessions and the SQLite job store are kept in pod memory / local

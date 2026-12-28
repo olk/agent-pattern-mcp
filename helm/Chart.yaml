@@ -3,7 +3,7 @@ name: agent-pattern-mcp
 description: Agent Pattern MCP server in namespace ai, wired to the shared pattern-tei-infra embedder and reranker Services and to DeepSeek V4.1 Flash through the OpenCode Go gateway
 type: application
 # Chart version; appVersion mirrors the published Docker Hub image tag
-# olkowa/agent-pattern-mcp:1.2.0 (Dockerfile org.opencontainers.image.version,
+# olkowa/agent-pattern-mcp:1.2.1 (Dockerfile org.opencontainers.image.version,
 # server.json version).
 version: 0.1.0
-appVersion: "1.2.0"
+appVersion: "1.2.1"

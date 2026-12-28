@@ -34,8 +34,7 @@ JSON result:
 
 Usage:
     # Terminal 1: start the server (dev compose serves :8821)
-    $ docker compose -f docker/docker-compose.yml up -d
-    # or natively: $ python -m src.main --port 8821
+    $ make docker-up-cpu        # or docker-up-gpu; README.md, Quickstart
 
     # Terminal 2: run the client
     $ uv run python examples/agent_client.py                  # analyze (fast)
@@ -60,6 +59,7 @@ from typing import Any
 
 import click
 from fastmcp import Client  # type: ignore[attr-defined]
+from fastmcp.exceptions import ToolError
 
 SERVER_URL = os.environ.get("AGENT_CLIENT_URL", "http://localhost:8821/mcp")
 
@@ -112,10 +112,19 @@ def print_json(result: dict[str, Any]) -> None:
 async def amain(tool: str) -> int:
     try:
         result = await call_agent_tool(SERVER_URL, tool)
+    except ToolError as exc:
+        # The server answered, so the startup hint below would mislead.
+        print(f"Error: {exc}", file=sys.stderr)
+        print(
+            "\nThe server is running, but the call failed.\n"
+            "  ERR_009 comes from the LLM provider: check the API key and model in docker/.env",
+            file=sys.stderr,
+        )
+        return 1
     except Exception as exc:
         print(f"Error: {exc}", file=sys.stderr)
         print(
-            "Hint: is the MCP server running? Start it with: python -m src.main",
+            f"\nIs the MCP server running?\n  Start it with:  make docker-up-cpu (or docker-up-gpu)\n  Expected URL:   {SERVER_URL}",
             file=sys.stderr,
         )
         return 1

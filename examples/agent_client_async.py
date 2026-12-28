@@ -29,8 +29,7 @@ returns a job_id immediately and lets you poll for the result.
 
 Usage:
     # Terminal 1: start the server (dev compose serves :8821)
-    $ docker compose -f docker/docker-compose.yml up -d
-    # or natively: $ python -m src.main --port 8821
+    $ make docker-up-cpu        # or docker-up-gpu; README.md, Quickstart
     # Terminal 2: run the client
     $ AGENT_CLIENT_URL=http://localhost:8821/mcp \\
         uv run python examples/agent_client_async.py
@@ -49,10 +48,11 @@ import sys
 import time
 
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 SERVER_URL = os.environ.get("AGENT_CLIENT_URL", "http://localhost:8821/mcp")
 
-POLL_EVERY = int(os.environ.get("ARCHITECTURE_CLIENT_POLL_SECONDS", "15"))
+POLL_EVERY = int(os.environ.get("AGENT_CLIENT_POLL_SECONDS", "15"))
 
 REQUIREMENTS = """
 Build a real-time ETL pipeline that ingests raw IoT sensor data from a Kafka
@@ -72,8 +72,8 @@ async def amain() -> int:
     print(f"Connecting to {SERVER_URL}", file=sys.stderr)
 
     client = Client(SERVER_URL)
-    async with client:
-        try:
+    try:
+        async with client:
             # Step 1: start the job
             print("Starting design job...", file=sys.stderr)
             result = await client.call_tool(
@@ -120,13 +120,19 @@ async def amain() -> int:
                     print("\n=== Job cancelled ===", file=sys.stderr)
                     return 130
 
-        except Exception as exc:
-            print(f"Error: {exc}", file=sys.stderr)
-            print(
-                f"\nIs the MCP server running?\n  Start it with:  python -m src.main\n  Expected URL:   {SERVER_URL}",
-                file=sys.stderr,
-            )
-            return 1
+    except ToolError as exc:
+        # The server answered, so the startup hint below would mislead.
+        print(f"Error: {exc}", file=sys.stderr)
+        print("\nThe server is running, but the call failed.", file=sys.stderr)
+        return 1
+
+    except Exception as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        print(
+            f"\nIs the MCP server running?\n  Start it with:  make docker-up-cpu (or docker-up-gpu)\n  Expected URL:   {SERVER_URL}",
+            file=sys.stderr,
+        )
+        return 1
 
 
 def main() -> int:
